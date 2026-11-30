@@ -17,7 +17,7 @@ This includes identifying repeat crime addresses that are problems. Or identifyi
  - /notebooks/FairCameras.ipynb for siting cameras to cover crime with a cap on who lives near them
  - /notebooks/DroneSearch.ipynb for coordinated drone search paths over a probability surface
  - /notebooks/DurhamStops.ipynb for an SPPT of vehicle stops against violent crime on a quarter-mile grid
- - /notebooks/FoliumLinesCircles.ipynb for lines and graduated circles on an Esri basemap (the HTML file sits next to the notebook)
+ - /notebooks/FoliumLinesCircles.ipynb for lines and graduated circles on an Esri basemap (a made-up sketch; a road-route and CSLI example is still to do)
  - /notebooks/NearChains.ipynb for Dallas robberies linked in space and time
 
 ## Time Series Analysis

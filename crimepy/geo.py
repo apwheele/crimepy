@@ -285,7 +285,8 @@ def db_hotspots(data,distance,min_samp,sf=[],weight=None):
     return dis_file
 
 
-def hdb_hotspots(data, distance, min_cluster, sf=[], weight=None, min_samples=None):
+def hdb_hotspots(data, distance, min_cluster, sf=[], weight=None, min_samples=None,
+                 selection="eom", max_cluster=None):
     '''
     Hotspots from HDBSCAN, drawn the same way as db_hotspots.
 
@@ -301,7 +302,13 @@ def hdb_hotspots(data, distance, min_cluster, sf=[], weight=None, min_samples=No
     weight - field to sum onto each hotspot. Clustering itself counts each
              point once (this scikit-learn HDBSCAN does not take weights).
     min_samples - optional HDBSCAN min_samples. The default leaves it to
-                  scikit-learn.
+                  scikit-learn. A small value lets groups chain across a city.
+    selection - "eom" or "leaf". Excess of mass keeps the most stable groups.
+                On crimes spread over a city those groups are often several
+                miles wide, and the buffer then paints the whole area. "leaf"
+                keeps the smaller groups at the bottom of the tree.
+    max_cluster - with "eom", split a group that has more points than this.
+                  Ignored for "leaf".
 
     returns a geopandas dataframe of hotspot polygons, or -1 if none
     '''
@@ -309,14 +316,18 @@ def hdb_hotspots(data, distance, min_cluster, sf=[], weight=None, min_samples=No
         from sklearn.cluster import HDBSCAN
     except ImportError as exc:
         raise ImportError("hdb_hotspots needs scikit-learn 1.3 or newer") from exc
+    if selection not in ("eom", "leaf"):
+        raise ValueError('selection must be "eom" or "leaf"')
     d2 = data.reset_index(drop=True)
     if weight is None:
         weight = 'weight'
         d2[weight] = 1
     xy = pd.concat([d2.geometry.x, d2.geometry.y], axis=1)
-    kwargs = {"min_cluster_size": min_cluster}
+    kwargs = {"min_cluster_size": min_cluster, "cluster_selection_method": selection}
     if min_samples is not None:
         kwargs["min_samples"] = min_samples
+    if max_cluster is not None:
+        kwargs["max_cluster_size"] = int(max_cluster)
     labels = HDBSCAN(**kwargs).fit_predict(xy)
     max_labs = int(labels.max()) if len(labels) else -1
     if max_labs == -1:

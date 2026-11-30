@@ -149,11 +149,11 @@ This is the same code as [SynthPower](https://github.com/apwheele/SynthPower) an
 
 ## HDBSCAN hotspots
 
-`crimepy.geo.hdb_hotspots` clusters points with HDBSCAN and buffers them into polygons, the same shape of result as `db_hotspots`. HDBSCAN can keep a tight cluster and a loose one in the same pass. `distance` is the buffer drawn around the points. `min_cluster` is the smallest cluster that is returned. Needs scikit-learn 1.3 or newer. The DBScan notebook compares the two on the same Dallas motor-vehicle thefts.
+`crimepy.geo.hdb_hotspots` clusters points with HDBSCAN and buffers them into polygons, the same shape of result as `db_hotspots`. HDBSCAN can keep a tight cluster and a loose one in the same pass. `distance` is the buffer drawn around the points. `min_cluster` is the smallest cluster that is returned. `selection="eom"` (the default) keeps the most stable groups, which on a whole city are often several miles wide. `max_cluster` splits a group that grows past a point count, and `selection="leaf"` keeps the smaller groups. Needs scikit-learn 1.3 or newer. The DBScan notebook compares the two on the same Dallas motor-vehicle thefts, with `max_cluster=400` so the areas stay local.
 
 ## Folium lines and graduated circles
 
-`crimepy.geo.add_lines` draws a line layer. `add_circle_points` draws circles. Pass a column name as `radius` and each point gets its own size (pixels for `CircleMarker`, meters for `Circle`). The notebook writes the map to `notebooks/FoliumLinesCircles.html`.
+`crimepy.geo.add_lines` draws a line layer. `add_circle_points` draws circles. Pass a column name as `radius` and each point gets its own size (pixels for `CircleMarker`, meters for `Circle`). The notebook builds a short made-up example in memory.
 
 ## Patrol districts and OR-Tools
 
@@ -188,6 +188,7 @@ Other additional methods *I may* add (if you want these, let me know):
  - network spillovers optimal assignment ([blog post](https://andrewpwheeler.com/2019/09/27/optimal-treatment-assignment-with-network-spillovers/))
  - network experiment design ([Notebook](https://github.com/apwheele/Blog_Code/blob/master/Python/NetworkExperiment/NetworkExperimentDesign.ipynb))
  - ?survey duplicates? ([Notebook](https://github.com/apwheele/Blog_Code/blob/master/Python/SurveyMatch/DupsSurvey.ipynb))
+ - a nicer folium lines and circles example, with actual road routes and a CSLI series (the current notebook is a made-up pair of lines)
 
 Suggestions are always welcome -- direct contributions are a better way to get the items you want in the codebase.
 
