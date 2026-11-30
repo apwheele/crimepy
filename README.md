@@ -26,7 +26,8 @@ Some heavier pieces are optional extras:
 
 ```bash
 pip install "crimepy-cdc[network]"    # OpenStreetMap street networks (osmnx)
-pip install "crimepy-cdc[opt]"        # patrol districting and site selection (PuLP, HiGHS, libpysal)
+pip install "crimepy-cdc[opt]"        # districting, camera siting, contiguous WDD controls (PuLP, HiGHS, libpysal)
+pip install "crimepy-cdc[search]"     # coordinated drone search paths (ortools)
 pip install "crimepy-cdc[notebooks]"  # Jupyter, ipycytoscape, and contextily basemaps
 pip install "crimepy-cdc[gbtm]"       # statsmodels for Poisson-mixture GBTM
 pip install "crimepy-cdc[tableau]"    # Tableau dashboard scraping
@@ -40,6 +41,8 @@ git clone https://github.com/apwheele/crimepy.git
 cd crimepy
 pip install -e ".[all,test]"
 ```
+
+The `[opt]` extra works with PuLP 3 and PuLP 4. PuLP 4 needs Python 3.12 or newer and does not bundle CBC. Districting and camera siting solve with HiGHS.
 
 ## Examples
 
@@ -57,7 +60,75 @@ See the notebooks folder for example analyses:
  - [Querying public Socrata or ESRI data](https://github.com/apwheele/crimepy/blob/main/notebooks/QueryData.ipynb)
  - [Example Interactive Maps with Folium](https://github.com/apwheele/crimepy/blob/main/notebooks/FoliumExample.ipynb)
  - [Weighted Displacement Difference to See Changes over Time](https://github.com/apwheele/crimepy/blob/main/notebooks/WDD_Examples.ipynb)
+ - [Contiguous control areas for the WDD](https://github.com/apwheele/crimepy/blob/main/notebooks/WDDControl.ipynb)
+ - [Fair camera siting](https://github.com/apwheele/crimepy/blob/main/notebooks/FairCameras.ipynb)
+ - [Coordinated drone search paths](https://github.com/apwheele/crimepy/blob/main/notebooks/DroneSearch.ipynb)
  - [Analysis of Vandalism in Dallas (generated using Claude Code + Skills)](https://github.com/apwheele/crimepy/blob/main/notebooks/VandalismAnalysis.ipynb)
+ - [Geographic profiling](https://github.com/apwheele/crimepy/blob/main/notebooks/GeographicProfiling.ipynb)
+ - [Case linkage](https://github.com/apwheele/crimepy/blob/main/notebooks/CrimeLinkage.ipynb)
+
+## Serial crimes
+
+Two modules for a series of crimes by one offender (or a few), with a simulator of burglary
+series to try them on (`crimepy.linkage.simulate_series`):
+
+ - `crimepy.geoprofile`: geographic profiling, where the offender most likely lives. Scores a grid
+   by a journey-to-crime decay from each crime: negative exponential, truncated negative
+   exponential, a buffer and plateau, Rossmo's CGT (Manhattan distance), or a curve calibrated on
+   solved cases (`calibrate_distances`). Also centrographic estimates (mean center, center of
+   minimum distance, Canter's circle), `hit_score` (the share of the area searched before the
+   home), `profile_plot` (a static map of the surface), and `profile_map` (folium, on Esri's basemap).
+ - `crimepy.linkage`: case linkage. `pair_features` compares pairs of crimes (distance, days apart,
+   time of day and day of week over each crime's window, matching categories, the Jaccard overlap
+   of sets such as items taken, numeric differences), `fit_linkage` fits a logistic regression (or
+   boosted trees) on solved pairs, `rank_series` ranks known series for one crime, and
+   `cluster_series` groups unsolved crimes into likely series.
+
+```python
+from crimepy import geoprofile as gp, linkage as lk
+
+crimes, offenders = lk.simulate_series(seed=7)
+one = crimes[crimes["offender"] == "O01"]
+profile = gp.geo_profile(one, x="x", y="y", method="negexp")   # sorted, most likely cell first
+gp.hit_score(profile, (offenders.loc[0, "home_x"], offenders.loc[0, "home_y"]))
+```
+
+Both give leads for an analyst to read, not proof.
+
+## Contiguous controls for the WDD
+
+`crimepy.wdd.contiguous_control` draws one connected control area, outside a buffer around the treated place, whose monthly counts before the intervention track the treated area within Poisson noise. Among the areas that pass, it keeps the one nearest the treated area. `running_wdd` is the month-by-month counter of crimes prevented once that control is chosen. The solver is HiGHS (`pip install "crimepy-cdc[opt]"`).
+
+The write-up and the city case studies are in [WDDControl](https://github.com/apwheele/WDDControl). The notebook here uses a small grid so the search finishes in a few seconds.
+
+## Fair camera siting
+
+`crimepy.pmed.solve_cover` places K cameras to maximize crimes covered once each (Church and ReVelle's maximal covering problem). `max_minority` caps the minority share of residents living near the selected cameras, the same hard constraint as in allocating hot-spots patrol. Build the inputs with `CoverProblem`: a sparse cover matrix, crimes at each demand location, and the residents (total and minority) within range of each candidate site. This also needs the `[opt]` extra.
+
+See [FairCameraSiting](https://github.com/apwheele/FairCameraSiting) for the Dallas street-network application.
+
+## Drone search paths
+
+`crimepy.pmed.plan_search` chooses several non-overlapping flight paths on a probability grid so the paths together cover as much probability as possible. Each path has a fixed length, moves to an 8-neighbor, and does not revisit a cell. `update_probability_after_no_detection` is the Bayesian update after a round that does not find the target. This needs OR-Tools (`pip install "crimepy-cdc[search]"`).
+
+`SiteSelection` in the same module is a different problem: where to station drone bases. The paths are where a drone should fly once it is up. The formulation is in [optimal-search-drone-routing](https://github.com/apwheele/optimal-search-drone-routing).
+
+## Network graphs
+
+`crimepy.network.network_graph` draws an interactive network (Cytoscape.js) from a networkx graph
+or tables of links and nodes: drag nodes, zoom, click for details, find a node, change the layout.
+It is the same code as the Vulcan Veil desktop app's network graphs.
+
+```python
+from crimepy.network import network_graph
+network_graph(edges=edges, nodes=nodes, source="Source", target="Target", node_id="Id", color="Gang")
+```
+
+## Basemaps
+
+Maps use Esri's basemaps by default (`crimepy.geo.ESRI_TILES`: street, light gray, dark gray,
+imagery). They need no API key and work in a map saved as a file. `geo.esri_tiles` adds one to a
+folium map, and `geo.esri_basemap` puts one under a static matplotlib map (contextily).
 
 ## Contributors
 

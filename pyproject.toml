@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crimepy-cdc"
-version = "0.1.0"
+version = "0.2.0"
 description = "Crime analysis in Python"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,6 +19,8 @@ keywords = [
     "criminology",
     "gis",
     "hotspots",
+    "geographic-profiling",
+    "case-linkage",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -55,12 +57,17 @@ dependencies = [
 network = [
     "osmnx",
 ]
-# Patrol districting and site selection. highspy is the open-source HiGHS
-# solver PuLP uses; it is not imported directly.
+# Patrol districting, camera siting, and contiguous WDD control areas.
+# highspy is the open-source HiGHS solver; it is not imported directly.
+# PuLP 3 and PuLP 4 both work. PuLP 4 needs Python >= 3.12 and does not bundle CBC.
 opt = [
     "pulp",
     "highspy",
     "libpysal",
+]
+# Coordinated drone search paths (crimepy.pmed.plan_search).
+search = [
+    "ortools",
 ]
 # Jupyter notebooks, interactive dominant-set graphs, and contextily basemaps.
 notebooks = [
@@ -86,6 +93,7 @@ all = [
     "contextily",
     "statsmodels",
     "TableauScraper",
+    "ortools",
 ]
 test = [
     "pytest",

@@ -20,6 +20,8 @@ jobs:
       - name: Install package and test tools
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ".[test]"
+          # Camera siting, districting, and contiguous WDD need PuLP and HiGHS.
+          # Drone search needs OR-Tools. Python 3.11 gets PuLP 3; 3.12 and 3.13 get PuLP 4.
+          python -m pip install ".[opt,search,test]"
       - name: Run pytest
         run: python -m pytest
