@@ -58,6 +58,52 @@ See the notebooks folder for example analyses:
  - [Example Interactive Maps with Folium](https://github.com/apwheele/crimepy/blob/main/notebooks/FoliumExample.ipynb)
  - [Weighted Displacement Difference to See Changes over Time](https://github.com/apwheele/crimepy/blob/main/notebooks/WDD_Examples.ipynb)
  - [Analysis of Vandalism in Dallas (generated using Claude Code + Skills)](https://github.com/apwheele/crimepy/blob/main/notebooks/VandalismAnalysis.ipynb)
+ - [Serial crimes: geographic profiling and case linkage](https://github.com/apwheele/crimepy/blob/main/notebooks/SeriesAnalysis.ipynb)
+
+## Serial crimes
+
+Two modules for a series of crimes by one offender (or a few), with a simulator of burglary
+series to try them on (`crimepy.linkage.simulate_series`):
+
+ - `crimepy.geoprofile`: geographic profiling, where the offender most likely lives. Scores a grid
+   by a journey-to-crime decay from each crime: negative exponential, truncated negative
+   exponential, a buffer and plateau, Rossmo's CGT (Manhattan distance), or a curve calibrated on
+   solved cases (`calibrate_distances`). Also centrographic estimates (mean center, center of
+   minimum distance, Canter's circle), `hit_score` (the share of the area searched before the
+   home), and `profile_map` (folium, on Esri's basemap).
+ - `crimepy.linkage`: case linkage. `pair_features` compares pairs of crimes (distance, days apart,
+   time of day and day of week over each crime's window, matching categories, the Jaccard overlap
+   of sets such as items taken, numeric differences), `fit_linkage` fits a logistic regression (or
+   boosted trees) on solved pairs, `rank_series` ranks known series for one crime, and
+   `cluster_series` groups unsolved crimes into likely series.
+
+```python
+from crimepy import geoprofile as gp, linkage as lk
+
+crimes, offenders = lk.simulate_series(seed=7)
+one = crimes[crimes["offender"] == "O01"]
+profile = gp.geo_profile(one, x="x", y="y", method="negexp")   # sorted, most likely cell first
+gp.hit_score(profile, (offenders.loc[0, "home_x"], offenders.loc[0, "home_y"]))
+```
+
+Both give leads for an analyst to read, not proof.
+
+## Network graphs
+
+`crimepy.network.network_graph` draws an interactive network (Cytoscape.js) from a networkx graph
+or tables of links and nodes: drag nodes, zoom, click for details, find a node, change the layout.
+It is the same code as the Vulcan Veil desktop app's network graphs.
+
+```python
+from crimepy.network import network_graph
+network_graph(edges=edges, nodes=nodes, source="Source", target="Target", node_id="Id", color="Gang")
+```
+
+## Basemaps
+
+Maps use Esri's basemaps by default (`crimepy.geo.ESRI_TILES`: street, light gray, dark gray,
+imagery). They need no API key and work in a map saved as a file. `geo.esri_tiles` adds one to a
+folium map, and `geo.esri_basemap` puts one under a static matplotlib map (contextily).
 
 ## Contributors
 
@@ -70,6 +116,7 @@ Additional examples in Notebooks and documentation (contributors welcome!)
 
  - Funnel charts
  - nearby chains
+ - PuLP 4 support for `pmed` (PuLP 4 removed `LpVariable.dicts`, `LpStatus`, and `LpProblem.status`)
  - SPPT crime to police activity example
  - small sample Benford/Day of week functions & example
  - HDBSCAN functions

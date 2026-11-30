@@ -34,6 +34,55 @@ import re
 # final map with many elements
 FOLIUM_ROUND = 6
 
+# Basemaps: Esri's tiles need no API key, load in a map saved as a file
+# (OpenStreetMap's refuse a page opened from disk), and CARTO's now need a
+# key. Street is the default; light and dark gray suit heat maps and many points.
+ESRI_TILES = {
+    "street": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    "light": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    "dark": "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    "imagery": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+}
+ESRI_ATTR = "Tiles &copy; Esri"
+ESRI_NAMES = {
+    "street": "Esri Street Map",
+    "light": "Esri Light Gray",
+    "dark": "Esri Dark Gray",
+    "imagery": "Esri Imagery",
+}
+
+
+def esri_tiles(mapf, style="street", show=True, control=True):
+    '''
+    Add one of Esri's basemaps to a folium map.
+
+    style : "street", "light", "dark", or "imagery"
+    '''
+    layer = folium.TileLayer(tiles=ESRI_TILES[style], attr=ESRI_ATTR, name=ESRI_NAMES[style],
+                             control=control, show=show)
+    layer.add_to(mapf)
+    return layer
+
+
+def esri_basemap(ax, crs, style="light", zoom="auto", **kwargs):
+    '''
+    Add one of Esri's basemaps under a static matplotlib map (contextily).
+
+    ax : the matplotlib axes with the data drawn
+    crs : the data's CRS (such as data.crs)
+    style : "street", "light", "dark", or "imagery"
+    '''
+    import contextily as cx
+    sources = {
+        "street": cx.providers.Esri.WorldStreetMap,
+        "light": cx.providers.Esri.WorldGrayCanvas,
+        "dark": cx.providers.Esri.WorldGrayCanvas,
+        "imagery": cx.providers.Esri.WorldImagery,
+    }
+    source = ESRI_TILES["dark"] if style == "dark" else sources[style]
+    cx.add_basemap(ax, crs=crs, source=source, zoom=zoom, attribution=kwargs.pop("attribution", "Tiles (C) Esri"), **kwargs)
+    return ax
+
 def nice_outline(geometry,buffer=None,simplify=None,preserve=False,keep_largest=False,holes=False):
     '''
     Used to somewhat simplify different geographic borders
@@ -330,7 +379,7 @@ def north_arrow(ax,
                 ha='center', va='center', fontsize=fontsize,
                 xycoords=ax.transAxes)
 
-# Functions to create a basemap, cx.providers.CartoDB.Voyager
+# Functions to create a basemap, esri_basemap (cx.providers.Esri.WorldGrayCanvas)
 outline_kwargs = {'fill':'k',
                   'linewidth':3,
                   'figsize': (10,10),
@@ -719,9 +768,13 @@ def base_folium(boundary=None,
                 logo=False,
                 legend_name="City Boundary",
                 location=None,
-                show=True):
+                show=True,
+                tiles=("street", "light", "dark")):
     """
     Create a base Folium map with optional city boundary overlay.
+
+    The basemaps are Esri's (no API key, and they work in a saved map file):
+    the first of tiles is shown, the others are in the layer control.
 
     boundary : geopandas.GeoDataFrame, optional
         GeoDataFrame containing boundary polygon(s) to display
@@ -741,6 +794,8 @@ def base_folium(boundary=None,
         [lat, lon] for map center. If None, uses boundary centroid.
     show : bool, default True
         Whether to show boundary by default
+    tiles : tuple of str, default ("street", "light", "dark")
+        Esri basemaps to offer, any of "street", "light", "dark", "imagery"
 
     Returns
     -------
@@ -764,11 +819,10 @@ def base_folium(boundary=None,
               zoom_start=zoom,
               control_scale= True,
               tiles=None)
-    #show=True,overlay=False
-    cartodb = folium.TileLayer(tiles='cartodbpositron',name='CartoDB Positron Basemap',control=True)
-    cartodb.add_to(mapf)
-    osm_base = folium.TileLayer(tiles='OpenStreetMap',name='OSM Basemap',control=True,show=True)
-    osm_base.add_to(mapf)
+    # Esri's basemaps, the first shown (CARTO's now need an API key, and
+    # OpenStreetMap's do not load in a map opened from a file)
+    for i, style in enumerate(tiles):
+        esri_tiles(mapf, style, show=(i == 0))
     if boundary is not None:
         # Add in boundary, rounded precision
         bound2 = round_geo(b2.boundary)
