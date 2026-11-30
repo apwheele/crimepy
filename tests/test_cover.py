@@ -1,6 +1,7 @@
 """Maximal covering camera siting with a minority-share cap."""
 
 import numpy as np
+import pytest
 from scipy import sparse
 
 from crimepy.pmed import CoverProblem, greedy_cover, solve_cover
@@ -29,6 +30,7 @@ def test_unconstrained_cover_takes_the_most_crime():
     sol = solve_cover(prob, k=1, time_limit=10)
     assert list(sol.selected) == [0]
     assert sol.captured == 20
+    assert sol.upper_bound == pytest.approx(20)
     assert prob.minority_share(sol.selected) == 0.9
 
 
@@ -37,4 +39,5 @@ def test_fairness_cap_moves_the_camera():
     sol = solve_cover(prob, k=1, max_minority=0.30, time_limit=10)
     assert list(sol.selected) == [1]
     assert sol.captured == 8
+    assert sol.upper_bound == pytest.approx(8)
     assert prob.minority_share(sol.selected) <= 0.30

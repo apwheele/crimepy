@@ -44,6 +44,44 @@ lp = optional_dependency(
     "libpysal", "opt", "Area contiguity for patrol districts",
 )
 
+
+def _pulp_var(problem, name, lowBound=None, upBound=None, cat="Continuous"):
+    """One decision variable. PuLP 4 creates variables on the problem."""
+    if hasattr(problem, "add_variable"):
+        return problem.add_variable(name, lowBound=lowBound, upBound=upBound, cat=cat)
+    return pulp.LpVariable(name, lowBound=lowBound, upBound=upBound, cat=cat)
+
+
+def _pulp_var_dicts(problem, name, indices, lowBound=None, upBound=None, cat="Continuous"):
+    """Flat dict of variables keyed by `indices`, including a list of pairs.
+
+    A tuple of index sets would nest the dict on PuLP 4. Pass one sequence.
+    """
+    if hasattr(problem, "add_variable_dicts"):
+        return problem.add_variable_dicts(
+            name, indices, lowBound=lowBound, upBound=upBound, cat=cat,
+        )
+    return pulp.LpVariable.dicts(
+        name, indices, lowBound=lowBound, upBound=upBound, cat=cat,
+    )
+
+
+def _solve_problem(problem, solver=None):
+    """Return (status_name, has_solution) on PuLP 3 and PuLP 4.
+
+    PuLP 4's solve() returns stats and no longer sets problem.status.
+    A feasible stop at a limit is "Optimal" on PuLP 3 and a limit status
+    with has_solution on PuLP 4. The status name stays the solver's own word.
+    """
+    stats = problem.solve() if solver is None else problem.solve(solver)
+    status_name = getattr(stats, "status_str", None)
+    has_solution = getattr(stats, "has_solution", None)
+    if status_name is None:
+        status_name = pulp.LpStatus[problem.status]
+    if has_solution is None:
+        has_solution = status_name == "Optimal"
+    return status_name, bool(has_solution)
+
 # Calculating network distances, help via Claude
 # need to create checkpoints and save to disk
 def calculate_network_distances(df,distance_type,poly_df,buffer_distance):
@@ -467,8 +505,8 @@ class pmed():
         # Setting up the pulp problem
         P = pulp.LpProblem("P-Median",pulp.LpMinimize)
         # Decision variables
-        assign_areas = pulp.LpVariable.dicts("SD",
-                       [(s,d) for (s,d) in Thresh], 
+        assign_areas = _pulp_var_dicts(
+                       P, "SD", [(s,d) for (s,d) in Thresh],
                        lowBound=0, upBound=1, cat=pulp.LpInteger)
         # Just setting the y_vars as the diagonal sources/destinations
         y_vars = {s:assign_areas[(s,s)] for s in Ar}
@@ -520,33 +558,32 @@ class pmed():
     def solve(self,solver=None):
         """
         For solver can either pass in None for default pulp, or various pulp solvers, e.g.
-        solver = pulp.CPLEX()
-        pulp.CPLEX_CMD(msg=True, warmStart=True)
-        solver = pulp.PULP_CBC_CMD(timeLimit=1000)
+        solver = pulp.HiGHS(msg=False, timeLimit=1000)
+        solver = pulp.CPLEX_CMD(msg=True, warmStart=True)
         solver = pulp.GLPK_CMD()
-        etc.
+        CBC is pulp.COIN_CMD on PuLP 4 (pip install pulp[cbc]) and
+        pulp.PULP_CBC_CMD on PuLP 3.
         run print( pulp.listSolvers(onlyAvailable=True) )
         to see available solvers on your machine
         """
         print(f'Starting to solve function at {datetime.now()}')
         self.mod_iter += 1
-        if solver == None:
-            self.model.solve()
-        else:
-            self.model.solve(solver)
+        stat, has_solution = _solve_problem(self.model, solver)
         print(f'Solve finished at {datetime.now()}')
-        stat = pulp.LpStatus[self.model.status]
         if stat != "Optimal":
             print(f"Status is {stat}")
-            try:
+            if has_solution:
                 self.objective = pulp.value(self.model.objective)
                 print(f'Objective value is {self.objective}, but beware not optimal')
-            except:
+            else:
                 print('Unable to grab objective value')
         else:
             self.objective = pulp.value(self.model.objective)
             print(f"Status is optimal\ntotal weighted travel is {self.objective}")
         results = []
+        if not has_solution:
+            print('Unable to append results')
+            return
         try:
             for (s,d) in self.Thresh:
                 # Making approximate against potential floating point low values
@@ -762,19 +799,19 @@ class SiteSelection:
         
         # Decision variables
         # x[i] = 1 if site is placed at location i, 0 otherwise
-        self.x = pulp.LpVariable.dicts("site_location", 
-                                      self.site_df['did'].tolist(), 
-                                      cat='Binary')
+        self.x = _pulp_var_dicts(self.prob, "site_location",
+                                self.site_df['did'].tolist(),
+                                cat="Binary")
         
         # y[i,j] = 1 if crime location j is assigned to site at location i, 0 otherwise
-        self.y = pulp.LpVariable.dicts("assignment", 
-                                      [(i, j) for i,j in self.dist.index], 
-                                      cat='Binary')
+        self.y = _pulp_var_dicts(self.prob, "assignment",
+                                [(i, j) for i,j in self.dist.index],
+                                cat="Binary")
         
         # If minmax, additional z-variable for the max
         if self.problem == 'minmax':
             max_distance = self.dist['dist'].max()
-            self.z = pulp.LpVariable("maxdist",0,max_distance)
+            self.z = _pulp_var(self.prob, "maxdist", lowBound=0, upBound=max_distance)
             # Objective, minimize max distance -- count does not matter!
             self.prob += pulp.lpSum(self.z)
             # Constraint, z is always greater than y*dist
@@ -800,11 +837,11 @@ class SiteSelection:
         """
         Solve the p-median problem and return the solution.
         For solver can either pass in None for default pulp, or various pulp solvers, e.g.
-        solver = pulp.CPLEX()
-        pulp.CPLEX_CMD(msg=True, warmStart=True)
-        solver = pulp.PULP_CBC_CMD(timeLimit=1000)
+        solver = pulp.HiGHS(msg=False, timeLimit=1000)
+        solver = pulp.CPLEX_CMD(msg=True, warmStart=True)
         solver = pulp.GLPK_CMD()
-        etc.
+        CBC is pulp.COIN_CMD on PuLP 4 (pip install pulp[cbc]) and
+        pulp.PULP_CBC_CMD on PuLP 3.
         run print( pulp.listSolvers(onlyAvailable=True) )
         to see available solvers on your machine
         
@@ -815,20 +852,20 @@ class SiteSelection:
             self._create_problem()
         
         print(f'Starting to solve function at {datetime.now()}')
-        # Solve the problem
-        if solver == None:
-            self.prob.solve()
-        else:
-            self.prob.solve(solver)
+        stat, has_solution = _solve_problem(self.prob, solver)
         self.solved = True
         print(f'Solve finished at {datetime.now()}')
         # Extract solution
         solution = {
-            'status': pulp.LpStatus[self.prob.status],
-            'optimal_value': pulp.value(self.prob.objective),
+            'status': stat,
+            'optimal_value': pulp.value(self.prob.objective) if has_solution else None,
             'selected_locations': [],
             'assignments': []
         }
+        if not has_solution:
+            solution['assignments'] = pd.DataFrame(solution['assignments'])
+            self.solution = solution
+            return
         
         # Get selected site locations
         for i in self.site_df['did']:
@@ -1191,17 +1228,47 @@ def _highs_solver(start=None, **kwargs):
 
         def buildSolverModel(self, lp):
             super().buildSolverModel(lp)
-            if self.start:
-                variables = lp.variables()
-                values = np.zeros(len(variables))
-                for var in variables:
-                    values[var.index] = self.start.get(var.name, 0.0)
-                sol = highspy.HighsSolution()
-                sol.col_value = values.tolist()
-                sol.value_valid = True
-                lp.solverModel.setSolution(sol)
+            if not self.start:
+                return
+            # PuLP 3 numbers columns with var.index inside buildSolverModel.
+            # PuLP 4 uses var.id and does not set var.index. Column j is that id.
+            variables = list(lp.variables())
+            columns = []
+            for i, var in enumerate(variables):
+                col = getattr(var, "id", None)
+                if col is None:
+                    col = getattr(var, "index", None)
+                columns.append(i if col is None else int(col))
+            width = max(columns) + 1 if columns else 0
+            values = [0.0] * width
+            for col, var in zip(columns, variables):
+                values[col] = float(self.start.get(var.name, 0.0))
+            sol = highspy.HighsSolution()
+            sol.col_value = values
+            sol.value_valid = True
+            lp.solverModel.setSolution(sol)
 
     return HiGHSWarm(start=start, **kwargs)
+
+
+def _mip_upper_bound(solver_model, info):
+    """Best MIP bound in the camera problem's maximization sense.
+
+    PuLP 3 asks HiGHS to minimize the negated objective, so the bound comes
+    back with the opposite sign. PuLP 4 keeps the maximize sense.
+    ``getObjectiveSense`` returns ``(status, sense)`` on current HiGHS builds.
+    """
+    import highspy
+
+    raw = float(info.mip_dual_bound)
+    if not np.isfinite(raw):
+        return None
+    sense = solver_model.getObjectiveSense()
+    if isinstance(sense, tuple):
+        sense = sense[-1]
+    if sense == highspy.ObjSense.kMaximize:
+        return raw
+    return -raw
 
 
 def solve_cover(
@@ -1248,19 +1315,19 @@ def solve_cover(
             start.update({f"y{i:05d}": 1.0 for i in np.flatnonzero(hit)})
 
     model = pulp.LpProblem("camera_cover", pulp.LpMaximize)
-    x = [pulp.LpVariable(f"x{j:05d}", cat=pulp.LpBinary) for j in range(n_cand)]
-    y = [pulp.LpVariable(f"y{i:05d}", lowBound=0, upBound=1) for i in range(n_dem)]
-    model += pulp.LpAffineExpression(zip(y, prob.crimes.astype(float)))
+    x = [_pulp_var(model, f"x{j:05d}", cat=pulp.LpBinary) for j in range(n_cand)]
+    y = [_pulp_var(model, f"y{i:05d}", lowBound=0, upBound=1) for i in range(n_dem)]
+    weights = prob.crimes.astype(float)
+    model += pulp.lpSum(weights[i] * y[i] for i in range(n_dem))
     for i in range(n_dem):
         cols = cover.indices[cover.indptr[i] : cover.indptr[i + 1]]
-        terms = [(x[j], -1.0) for j in cols]
-        terms.append((y[i], 1.0))
-        model.addConstraint(pulp.LpConstraint(pulp.LpAffineExpression(terms), pulp.LpConstraintLE, f"cov{i}", 0.0))
-    model.addConstraint(pulp.LpConstraint(pulp.LpAffineExpression((v, 1.0) for v in x), pulp.LpConstraintEQ, "k", k))
+        model += y[i] <= pulp.lpSum(x[j] for j in cols), f"cov{i}"
+    model += pulp.lpSum(x) == k, "k"
     if max_minority is not None:
         coef = prob.fair_coef(max_minority)
-        expr = pulp.LpAffineExpression((x[j], float(coef[j])) for j in range(n_cand) if coef[j] != 0)
-        model.addConstraint(pulp.LpConstraint(expr, pulp.LpConstraintLE, "fair", 0.0))
+        model += pulp.lpSum(
+            float(coef[j]) * x[j] for j in range(n_cand) if coef[j] != 0
+        ) <= 0, "fair"
 
     solver = _highs_solver(start=start, msg=msg, gapRel=gap, timeLimit=time_limit, threads=threads)
     model.solve(solver)
@@ -1273,8 +1340,7 @@ def solve_cover(
         captured = prob.captured(selected)
     else:
         selected, captured = np.array([], dtype=int), float("nan")
-    # Objective is maximized, HiGHS minimizes the negation.
-    bound = -float(info.mip_dual_bound) if np.isfinite(info.mip_dual_bound) else None
+    bound = _mip_upper_bound(h, info)
     return CoverSolution(
         k=k,
         max_minority=max_minority,

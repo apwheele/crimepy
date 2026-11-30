@@ -42,6 +42,8 @@ cd crimepy
 pip install -e ".[all,test]"
 ```
 
+The `[opt]` extra works with PuLP 3 and PuLP 4. PuLP 4 needs Python 3.12 or newer and does not bundle CBC. Districting and camera siting solve with HiGHS.
+
 ## Examples
 
 See the notebooks folder for example analyses:
@@ -139,7 +141,6 @@ Additional examples in Notebooks and documentation (contributors welcome!)
 
  - Funnel charts
  - nearby chains
- - PuLP 4 support for `pmed` (PuLP 4 removed `LpVariable.dicts`, `LpStatus`, and `LpProblem.status`)
  - SPPT crime to police activity example
  - small sample Benford/Day of week functions & example
  - HDBSCAN functions

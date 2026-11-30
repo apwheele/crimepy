@@ -59,6 +59,7 @@ network = [
 ]
 # Patrol districting, camera siting, and contiguous WDD control areas.
 # highspy is the open-source HiGHS solver; it is not imported directly.
+# PuLP 3 and PuLP 4 both work. PuLP 4 needs Python >= 3.12 and does not bundle CBC.
 opt = [
     "pulp",
     "highspy",
