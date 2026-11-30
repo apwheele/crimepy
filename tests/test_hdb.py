@@ -20,3 +20,7 @@ def test_two_blobs_become_two_hotspots():
     assert hot is not None and not isinstance(hot, int)
     assert len(hot) == 2
     assert hot["weight"].sum() == 50
+    capped = hdb_hotspots(points, distance=40, min_cluster=8, max_cluster=30)
+    assert len(capped) == 2
+    with pytest.raises(ValueError):
+        hdb_hotspots(points, distance=40, min_cluster=8, selection="city")
