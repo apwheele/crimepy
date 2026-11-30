@@ -51,7 +51,7 @@ GitHub Actions runs the tests on Python 3.11, 3.12, and 3.13. A separate job run
 See the notebooks folder for example analyses:
 
  - [Aoristic analysis](https://github.com/apwheele/crimepy/blob/main/notebooks/AoristicAnalysis.ipynb)
- - [DBScan hotspots](https://github.com/apwheele/crimepy/blob/main/notebooks/DBScanHotspots.ipynb)
+ - [DBScan and HDBSCAN hotspots](https://github.com/apwheele/crimepy/blob/main/notebooks/DBScanHotspots.ipynb)
  - [Prioritizing Call Ins via Dominant Sets](https://github.com/apwheele/crimepy/blob/main/notebooks/DominantSetNetwork.ipynb)
  - [Time Series Charts](https://github.com/apwheele/crimepy/blob/main/notebooks/TimeSeriesCharts.ipynb)
  - [Patrol Districting with Workload Equality](https://github.com/apwheele/crimepy/blob/main/notebooks/PatrolDistricts.ipynb)
@@ -71,9 +71,8 @@ See the notebooks folder for example analyses:
  - [Vehicle stops and violent crime in Durham (SPPT)](https://github.com/apwheele/crimepy/blob/main/notebooks/DurhamStops.ipynb)
  - [Small-sample day-of-week and Benford tests](https://github.com/apwheele/crimepy/blob/main/notebooks/SmallSampleExact.ipynb)
  - [Lasso synthetic control](https://github.com/apwheele/crimepy/blob/main/notebooks/SyntheticControl.ipynb)
- - [Poisson funnel charts](https://github.com/apwheele/crimepy/blob/main/notebooks/FunnelCharts.ipynb)
+ - [Binomial funnel charts](https://github.com/apwheele/crimepy/blob/main/notebooks/FunnelCharts.ipynb)
  - [Nearby chains](https://github.com/apwheele/crimepy/blob/main/notebooks/NearChains.ipynb)
- - [HDBSCAN hotspots](https://github.com/apwheele/crimepy/blob/main/notebooks/HDBSCANHotspots.ipynb)
  - [Folium lines and graduated circles](https://github.com/apwheele/crimepy/blob/main/notebooks/FoliumLinesCircles.ipynb)
 
 ## Serial crimes
@@ -86,7 +85,7 @@ series to try them on (`crimepy.linkage.simulate_series`):
    exponential, a buffer and plateau, Rossmo's CGT (Manhattan distance), or a curve calibrated on
    solved cases (`calibrate_distances`). Also centrographic estimates (mean center, center of
    minimum distance, Canter's circle), `hit_score` (the share of the area searched before the
-   home), `profile_plot` (a static map of the surface), and `profile_map` (folium, on Esri's basemap).
+   home), `profile_plot` (a static map of the surface), and `profile_map` (folium, on Esri's basemap, with `bands` coloring cumulative search ranks).
  - `crimepy.linkage`: case linkage. `pair_features` compares pairs of crimes (distance, days apart,
    time of day and day of week over each crime's window, matching categories, the Jaccard overlap
    of sets such as items taken, numeric differences), `fit_linkage` fits a logistic regression (or
@@ -108,7 +107,7 @@ Both give leads for an analyst to read, not proof.
 
 `crimepy.wdd.contiguous_control` draws one connected control area, outside a buffer around the treated place, whose monthly counts before the intervention track the treated area within Poisson noise. Among the areas that pass, it keeps the one nearest the treated area. `running_wdd` is the month-by-month counter of crimes prevented once that control is chosen. The solver is HiGHS (`pip install "crimepy-cdc[opt]"`).
 
-The write-up and the city case studies are in [WDDControl](https://github.com/apwheele/WDDControl). The notebook here uses a small grid so the search finishes in a few seconds.
+The write-up and the city case studies are in [WDDControl](https://github.com/apwheele/WDDControl). The notebook uses the Queens case from that repo, Operation Restore Roosevelt on Roosevelt Avenue, with the census blocks and complaint counts saved under `notebooks/`.
 
 ## Fair camera siting
 
@@ -138,23 +137,23 @@ The day-of-week paper is Wheeler (2016), Journal of Investigative Psychology and
 
 A 95% conformal interval needs at least 19 pre-periods. The jackknife cumulative band draws each post period independently, and it is too narrow after the first post period. The placebo band is the one to read when the donor pool is large enough to run placebos.
 
-This is the same code as [SynthPower](https://github.com/apwheele/SynthPower) and [SynthRTCI](https://github.com/apwheele/SynthRTCI). The original lasso walk-through is the [2023 blog post](https://andrewpwheeler.com/2023/10/04/synthetic-control-in-python-opioid-death-increases-in-oregon-and-washington/). The notebook here uses a short simulated city panel so it runs in a few seconds.
+This is the same code as [SynthPower](https://github.com/apwheele/SynthPower) and [SynthRTCI](https://github.com/apwheele/SynthRTCI). The original lasso walk-through is the [2023 blog post](https://andrewpwheeler.com/2023/10/04/synthetic-control-in-python-opioid-death-increases-in-oregon-and-washington/). The notebook fits Los Angeles theft rates around George Gascón taking office in December 2020. The city panel is `notebooks/la_theft.csv.zip`.
 
 ## Funnel charts
 
-`crimepy.funnel.poisson_funnel` compares area rates when the denominators differ. The target defaults to the pooled rate. Limits are `target ± z * sqrt(target / exposure)`, with an exact Poisson option. `funnel_plot` draws the curves and marks areas outside the outer z. Small populations sit in a wide funnel, which is the point of the chart (Spiegelhalter 2005; Wheeler and Kovandzic 2018).
+`crimepy.funnel.binomial_funnel` compares area rates when the denominators differ. The target defaults to the pooled proportion. The curves are a Clopper-Pearson interval for that proportion, from the inverse beta, which is the binomial form in Spiegelhalter (2005). `per=100000` reports the rate per 100,000. Small populations sit in a wide funnel. The notebook is the 2012 New York and Pennsylvania homicide chart from [Using funnel charts for monitoring rates](https://andrewpwheeler.com/2014/10/12/using-funnel-charts-for-monitoring-rates/). The agency file is `notebooks/NY_PA_homicide_2012.csv.zip`.
 
 ## Nearby chains
 
-`crimepy.chain.NearChains` links events that fall inside a distance and a time window, then returns each connected chain. A lone event is left out. Pass the coordinate fields and the time field by name.
+`crimepy.chain.NearChains` links events that fall inside a distance and a time window, then returns each connected chain. A lone event is left out. Pass the coordinate fields and the time field by name. The notebook runs it on Dallas robberies.
 
 ## HDBSCAN hotspots
 
-`crimepy.geo.hdb_hotspots` clusters points with HDBSCAN and buffers them into polygons, the same shape of result as `db_hotspots`. HDBSCAN can keep a tight cluster and a loose one in the same pass. `distance` is the buffer drawn around the points. `min_cluster` is the smallest cluster that is returned. Needs scikit-learn 1.3 or newer.
+`crimepy.geo.hdb_hotspots` clusters points with HDBSCAN and buffers them into polygons, the same shape of result as `db_hotspots`. HDBSCAN can keep a tight cluster and a loose one in the same pass. `distance` is the buffer drawn around the points. `min_cluster` is the smallest cluster that is returned. Needs scikit-learn 1.3 or newer. The DBScan notebook compares the two on the same Dallas motor-vehicle thefts.
 
 ## Folium lines and graduated circles
 
-`crimepy.geo.add_lines` draws a line layer. `add_circle_points` draws circles. Pass a column name as `radius` and each point gets its own size (pixels for `CircleMarker`, meters for `Circle`). The notebook uses a short crime series on an Esri basemap.
+`crimepy.geo.add_lines` draws a line layer. `add_circle_points` draws circles. Pass a column name as `radius` and each point gets its own size (pixels for `CircleMarker`, meters for `Circle`). The notebook writes the map to `notebooks/FoliumLinesCircles.html`.
 
 ## Patrol districts and OR-Tools
 

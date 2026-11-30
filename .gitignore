@@ -8,6 +8,11 @@ gurobi.log
 notebooks/cache/*
 notebooks/*.zip
 !notebooks/network_data.csv.zip
+!notebooks/DurhamCrime.csv.zip
+!notebooks/DurhamCalls2024.csv.zip
+!notebooks/NY_PA_homicide_2012.csv.zip
+!notebooks/nyc_crime.csv.zip
+!notebooks/la_theft.csv.zip
 notebooks/*.png
 
 # I will include Claude stuff except for this

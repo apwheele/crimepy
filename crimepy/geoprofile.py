@@ -315,40 +315,106 @@ def hit_score(profile, home):
     }
 
 
-def profile_map(profile, crimes=None, crs=None, top=0.2, home=None, x=None, y=None,
+def _pct(share):
+    """'5%' or '3.8%' for a share of the area."""
+    percent = 100 * float(share)
+    if abs(percent - round(percent)) < 1e-6:
+        return f"{percent:.0f}%"
+    return f"{percent:.1f}%"
+
+
+def _band_edges(top, bands):
+    """
+    Cumulative search cutoffs, smallest first.
+
+    An integer splits `top` into that many equal bands. A sequence is the
+    cutoffs themselves, and its last value is the outer edge of the map.
+    """
+    if isinstance(bands, bool):
+        raise TypeError("bands should be an integer or cutoffs such as (0.05, 0.1, 0.2)")
+    if isinstance(bands, (int, np.integer)):
+        n = int(bands)
+        if n < 1:
+            raise ValueError("bands must be at least 1")
+        if not 0 < float(top) <= 1:
+            raise ValueError("top must be between 0 and 1")
+        return tuple(float(top) * (i + 1) / n for i in range(n))
+    edges = tuple(float(b) for b in bands)
+    if len(edges) == 0:
+        raise ValueError("bands needs at least one cutoff")
+    if any(b <= 0 or b > 1 for b in edges):
+        raise ValueError("band cutoffs must be between 0 and 1")
+    if any(a >= b for a, b in zip(edges, edges[1:])):
+        raise ValueError("band cutoffs must increase, such as (0.05, 0.1, 0.2)")
+    return edges
+
+
+def _band_label(start, end):
+    if start <= 0:
+        return f"First {_pct(end)}"
+    return f"{_pct(start)} to {_pct(end)}"
+
+
+def profile_map(profile, crimes=None, crs=None, top=0.2, bands=4, home=None, x=None, y=None,
                 zoom=13, tiles="light"):
     '''
-    An interactive folium map of a profile: the most likely cells (the top
-    share of the area, default 20%) shaded by score, over Esri's basemap, with
-    the crimes and, if given, a known home.
+    An interactive folium map of a profile: the most likely cells shaded in
+    cumulative search bands, over Esri's basemap, with the crimes and, if
+    given, a known home.
+
+    The profile is already ranked (`search` is 0 at the most likely cell).
+    Each band is the next slice of that ranking. The first band is the area
+    you would search first, drawn darkest.
 
     profile : a geo_profile result
     crimes : the crimes it was made from (GeoDataFrame, or DataFrame with x, y)
     crs : the coordinates' CRS, such as "EPSG:2276" (taken from crimes when it
         is a GeoDataFrame)
-    top : the share of the area to shade
+    top : share of the area to shade when `bands` is an integer
+    bands : int or sequence of float, default 4
+        Cumulative rank bands. An integer splits `top` into that many equal
+        bands (4 and top=0.2 is the first 5% of the area, then out to 10%,
+        15%, and 20%). A sequence gives the cutoffs, such as (0.05, 0.1, 0.2),
+        and the last cutoff is how much of the area is drawn.
     home : (x, y) of a known home, in the same CRS
     tiles : "street", "light", or "dark" (Esri's World Street Map, or its light
         or dark gray canvas)
     '''
     import folium
     import geopandas as gpd
+    from branca.element import MacroElement, Template
     from shapely.geometry import box
 
-    from crimepy.geo import ESRI_TILES, ESRI_ATTR
+    from matplotlib import colormaps
+    from matplotlib.colors import to_hex
+
+    from crimepy.geo import ESRI_ATTR, ESRI_TILES
 
     if crs is None and crimes is not None and hasattr(crimes, "crs"):
         crs = crimes.crs
     if crs is None:
         raise ValueError("Give crs=, the coordinates' projection (such as 'EPSG:2276').")
+    edges = _band_edges(top, bands)
     cell = profile.attrs.get("cell")
     if cell is None:
         xs = np.unique(profile["x"])
         cell = float(np.min(np.diff(xs))) if len(xs) > 1 else 1.0
-    shown = profile[profile["search"] < top]
+    shown = profile[profile["search"] < edges[-1]].copy()
+    if shown.empty:
+        raise ValueError("No cells fall inside the search bands.")
+    # searchsorted puts search < edges[0] in band 0 (searched first).
+    band_id = np.searchsorted(edges, shown["search"].to_numpy(), side="right")
+    # Yellow through dark red, reversed so the first band is the darkest.
+    ramp = colormaps["YlOrRd"].resampled(len(edges))
+    palette = [to_hex(ramp(i)) for i in range(len(edges))][::-1]
+    starts = (0.0,) + edges[:-1]
+    labels = [_band_label(a, b) for a, b in zip(starts, edges)]
+    shown["band"] = [labels[i] for i in band_id]
+    shown["fill"] = [palette[i] for i in band_id]
+    shown["search"] = shown["search"].round(3)
     half = cell / 2
     cells = gpd.GeoDataFrame(
-        shown[["score", "search"]].copy(),
+        shown[["score", "search", "band", "fill"]],
         geometry=[box(px - half, py - half, px + half, py + half) for px, py in zip(shown["x"], shown["y"])],
         crs=crs,
     ).to_crs("EPSG:4326")
@@ -356,17 +422,20 @@ def profile_map(profile, crimes=None, crs=None, top=0.2, home=None, x=None, y=No
     center = union.centroid
     m = folium.Map(location=[center.y, center.x], zoom_start=zoom, tiles=None, control_scale=True)
     folium.TileLayer(ESRI_TILES[tiles], attr=ESRI_ATTR, name="Esri basemap").add_to(m)
-    high = float(cells["score"].max()) or 1.0
     folium.GeoJson(
         cells,
-        name=f"Most likely {int(top * 100)}% of the area",
+        name=f"Top {_pct(edges[-1])} by search rank",
         style_function=lambda feature: {
-            "fillColor": "#b2182b",
-            "fillOpacity": 0.15 + 0.6 * feature["properties"]["score"] / high,
+            "fillColor": feature["properties"]["fill"],
+            "color": feature["properties"]["fill"],
+            "fillOpacity": 0.8,
             "weight": 0,
         },
-        tooltip=folium.GeoJsonTooltip(["search"], aliases=["Searched first (share of area)"]),
+        tooltip=folium.GeoJsonTooltip(
+            ["band", "search"], aliases=["Search band", "Share of the area"],
+        ),
     ).add_to(m)
+    _add_band_legend(m, list(zip(labels, palette)), MacroElement, Template)
     if crimes is not None:
         cxy = _xy(crimes, x, y)
         points = gpd.GeoSeries(gpd.points_from_xy(cxy[:, 0], cxy[:, 1]), crs=crs).to_crs("EPSG:4326")
@@ -378,6 +447,37 @@ def profile_map(profile, crimes=None, crs=None, top=0.2, home=None, x=None, y=No
         folium.Marker([hp.y, hp.x], tooltip="Known home", icon=folium.Icon(color="green", icon="home")).add_to(m)
     folium.LayerControl().add_to(m)
     return m
+
+
+def _add_band_legend(m, rows, macro_element, template):
+    """A corner key: darkest is the area searched first."""
+    items = "".join(
+        f'<div><span style="background:{color}"></span>{label}</div>'
+        for label, color in rows
+    )
+    legend = macro_element()
+    legend._template = template(
+        """
+        {% macro html(this, kwargs) %}
+        <style>
+        .gp-bands {background:#fff; padding:6px 8px; font:12px/1.45 sans-serif;
+                   border:1px solid #bbb; }
+        .gp-bands span {display:inline-block; width:12px; height:12px; margin-right:6px;
+                        vertical-align:middle; border:1px solid #666; }
+        </style>
+        {% endmacro %}
+        {% macro script(this, kwargs) %}
+        var legend = L.control({position: 'bottomleft'});
+        legend.onAdd = function (map) {
+            var div = L.DomUtil.create('div', 'gp-bands');
+            div.innerHTML = '<div style="margin-bottom:2px">Searched first</div>ITEMS';
+            return div;
+        };
+        legend.addTo({{this._parent.get_name()}});
+        {% endmacro %}
+        """.replace("ITEMS", items)
+    )
+    m.add_child(legend)
 
 
 def profile_plot(profile, crimes=None, home=None, x=None, y=None, ax=None,

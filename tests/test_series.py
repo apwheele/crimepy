@@ -127,6 +127,36 @@ def test_blocking_limits_pairs():
     assert (near["distance"] <= 5000).all()
 
 
+def test_profile_map_shades_cumulative_bands():
+    pytest.importorskip("folium")
+    crimes, _ = lk.simulate_series(seed=1, n_offenders=1, n_background=0, crimes_per=(6, 6))
+    profile = gp.geo_profile(crimes, x="x", y="y", n=40)
+    m = gp.profile_map(profile, crimes, crs="EPSG:2276", x="x", y="y", bands=(0.05, 0.1, 0.2))
+    layer = next(
+        child for child in m._children.values()
+        if getattr(child, "data", None) and child.data.get("type") == "FeatureCollection"
+    )
+    props = [feature["properties"] for feature in layer.data["features"]]
+    assert {row["band"] for row in props} == {"First 5%", "5% to 10%", "10% to 20%"}
+    fills = {row["band"]: row["fill"] for row in props}
+    assert len(set(fills.values())) == 3
+    # YlOrRd runs yellow to dark red. The first band is the dark end (less green).
+    assert int(fills["First 5%"][3:5], 16) < int(fills["10% to 20%"][3:5], 16)
+    html = m.get_root().render()
+    assert "Searched first" in html
+    assert "First 5%" in html
+    equal = gp.profile_map(profile, crs="EPSG:2276", top=0.2, bands=4)
+    equal_bands = {
+        feature["properties"]["band"]
+        for child in equal._children.values()
+        if getattr(child, "data", None) and child.data.get("type") == "FeatureCollection"
+        for feature in child.data["features"]
+    }
+    assert equal_bands == {"First 5%", "5% to 10%", "10% to 15%", "15% to 20%"}
+    with pytest.raises(ValueError, match="must increase"):
+        gp.profile_map(profile, crs="EPSG:2276", bands=(0.2, 0.1))
+
+
 def test_profile_plot_draws_every_cell():
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg", force=True)
