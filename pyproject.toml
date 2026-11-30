@@ -57,12 +57,16 @@ dependencies = [
 network = [
     "osmnx",
 ]
-# Patrol districting and site selection. highspy is the open-source HiGHS
-# solver PuLP uses; it is not imported directly.
+# Patrol districting, camera siting, and contiguous WDD control areas.
+# highspy is the open-source HiGHS solver; it is not imported directly.
 opt = [
     "pulp",
     "highspy",
     "libpysal",
+]
+# Coordinated drone search paths (crimepy.pmed.plan_search).
+search = [
+    "ortools",
 ]
 # Jupyter notebooks, interactive dominant-set graphs, and contextily basemaps.
 notebooks = [
@@ -88,6 +92,7 @@ all = [
     "contextily",
     "statsmodels",
     "TableauScraper",
+    "ortools",
 ]
 test = [
     "pytest",

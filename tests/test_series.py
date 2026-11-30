@@ -127,6 +127,21 @@ def test_blocking_limits_pairs():
     assert (near["distance"] <= 5000).all()
 
 
+def test_profile_plot_draws_every_cell():
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg", force=True)
+    crimes, offenders = lk.simulate_series(seed=1, n_offenders=1, n_background=0, crimes_per=(6, 6))
+    profile = gp.geo_profile(crimes, x="x", y="y", n=20)
+    person = offenders.iloc[0]
+    circle = gp.centrographic(crimes, x="x", y="y")
+    ax = gp.profile_plot(
+        profile, crimes, home=(person["home_x"], person["home_y"]), x="x", y="y",
+        circle=(circle["circle_center"][0], circle["circle_center"][1], circle["circle_radius"]),
+    )
+    assert len(ax.images) == 1
+    assert ax.images[0].get_array().size == len(profile)
+
+
 def test_network_graph_page():
     edges = pd.DataFrame({"Source": ["a", "a", "b"], "Target": ["b", "c", "c"]})
     page = network_graph(edges=edges)._repr_html_()

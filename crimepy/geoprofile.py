@@ -51,6 +51,7 @@ __all__ = [
     "centrographic",
     "hit_score",
     "profile_map",
+    "profile_plot",
 ]
 
 METHODS = ("negexp", "truncated", "buffer", "cgt", "kde")
@@ -226,8 +227,8 @@ def geo_profile(crimes, grid=None, method="negexp", x=None, y=None, cell=None, n
         them, and the buffer half the mean distance to the nearest other crime.
 
     Returns the grid with columns score (the profile, summing to 1 over the
-    grid) and search (the share of the grid's cells that score at least as high:
-    0 at the top cell, 1 at the bottom), sorted from the most likely cell. Its
+    grid) and search (the share of cells that score higher: 0 at the top cell,
+    and just under 1 at the bottom), sorted from the most likely cell. Its
     attrs hold the method and the parameters used.
     '''
     xy = _xy(crimes, x, y)
@@ -351,7 +352,8 @@ def profile_map(profile, crimes=None, crs=None, top=0.2, home=None, x=None, y=No
         geometry=[box(px - half, py - half, px + half, py + half) for px, py in zip(shown["x"], shown["y"])],
         crs=crs,
     ).to_crs("EPSG:4326")
-    center = cells.unary_union.centroid
+    union = cells.geometry.union_all() if hasattr(cells.geometry, "union_all") else cells.unary_union
+    center = union.centroid
     m = folium.Map(location=[center.y, center.x], zoom_start=zoom, tiles=None, control_scale=True)
     folium.TileLayer(ESRI_TILES[tiles], attr=ESRI_ATTR, name="Esri basemap").add_to(m)
     high = float(cells["score"].max()) or 1.0
@@ -376,3 +378,56 @@ def profile_map(profile, crimes=None, crs=None, top=0.2, home=None, x=None, y=No
         folium.Marker([hp.y, hp.x], tooltip="Known home", icon=folium.Icon(color="green", icon="home")).add_to(m)
     folium.LayerControl().add_to(m)
     return m
+
+
+def profile_plot(profile, crimes=None, home=None, x=None, y=None, ax=None,
+                 cmap="YlOrRd", circle=None):
+    '''
+    A static map of a geographic profile.
+
+    profile : a geo_profile result
+    crimes : the crimes, drawn as points (GeoDataFrame, DataFrame, or array)
+    home : (x, y) of a known home
+    circle : (center_x, center_y, radius), such as Canter's circle, drawn as an outline
+    ax : matplotlib axes. A new figure is made when None.
+    cmap : color scale for the cell scores
+
+    Returns the axes. Every cell is drawn, so the whole surface is visible,
+    not only the top of the ranked list. Coordinates stay in the profile's
+    units (no basemap). For a static map on a street basemap, draw the cells
+    with geopandas and pass the axes to crimepy.geo.esri_basemap.
+    '''
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Circle
+
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6.5, 6.2))
+    xs = np.sort(profile["x"].unique())
+    ys = np.sort(profile["y"].unique())
+    cell = profile.attrs.get("cell")
+    if cell is None:
+        cell = float(np.min(np.diff(xs))) if len(xs) > 1 else 1.0
+    grid = np.full((len(ys), len(xs)), np.nan)
+    xi = np.searchsorted(xs, profile["x"].to_numpy())
+    yi = np.searchsorted(ys, profile["y"].to_numpy())
+    grid[yi, xi] = profile["score"].to_numpy()
+    extent = [xs[0] - cell / 2, xs[-1] + cell / 2, ys[0] - cell / 2, ys[-1] + cell / 2]
+    image = ax.imshow(grid, origin="lower", extent=extent, cmap=cmap,
+                      aspect="equal", interpolation="nearest")
+    plt.colorbar(image, ax=ax, fraction=0.046, pad=0.04, label="Score (share of the profile)")
+    if crimes is not None:
+        cxy = _xy(crimes, x, y)
+        ax.scatter(cxy[:, 0], cxy[:, 1], s=28, c="#08306b", zorder=3, label="Crime")
+    if circle is not None:
+        cx, cy, radius = circle
+        ax.add_patch(Circle((cx, cy), radius, fill=False, ec="#252525", lw=1.0, ls="--",
+                            label="Canter's circle"))
+    if home is not None:
+        ax.scatter([home[0]], [home[1]], marker="*", s=180, c="#238b45",
+                   edgecolors="white", linewidths=0.6, zorder=4, label="Home")
+    ax.set_xlabel("x")
+    ax.set_ylabel("y")
+    handles, _labels = ax.get_legend_handles_labels()
+    if handles:
+        ax.legend(loc="upper right", framealpha=0.9)
+    return ax
