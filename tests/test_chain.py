@@ -53,3 +53,14 @@ def test_nearchains_get_clusters():
     # Verify the Y values in second cluster (day 3 events)
     cluster2_y = sorted(clusters[1]['y'].tolist())
     assert cluster2_y == [3, 4], f"Expected second cluster Y values [3, 4], got {cluster2_y}"
+
+
+def test_time_column_can_have_any_name():
+    data = pd.DataFrame({
+        "x": [0, 0],
+        "y": [0, 1],
+        "occurred": ["2024-01-01 00:00", "2024-01-01 06:00"],
+    })
+    clusters = NearChains(data, x="x", y="y", d="occurred").get_clusters(1, 1.5)
+    assert len(clusters) == 1
+    assert len(clusters[0]) == 2

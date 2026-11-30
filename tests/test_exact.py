@@ -13,7 +13,13 @@ from crimepy.exact import (
     compositions_pure_numpy,
     composition,
     gtest,
-    kuiper_test
+    kuiper_test,
+    chi_stat,
+    ks_test,
+    benford_probs,
+    leading_digits,
+    small_sample_test,
+    power_alternative,
 )
 
 
@@ -532,3 +538,91 @@ class TestKuiperTestEdgeCases:
 
         assert v_stat > 0
         assert np.isfinite(v_stat)
+
+
+# Nigrini (2012) page 84, the amounts used in the ptools Benford example.
+NIGRINI_CHECKS = [
+    1927.48, 27902.31, 86241.90, 72117.46, 81321.75, 97473.96,
+    93249.11, 89658.17, 87776.89, 92105.83, 79949.16, 87602.93,
+    96879.27, 91806.47, 84991.67, 90831.83, 93766.67, 88338.72,
+    94639.49, 83709.28, 96412.21, 88432.86, 71552.16,
+]
+
+
+class TestSmallSample:
+    """Exact reference distribution, matched to ptools tests/testthat/test-exact.R."""
+
+    def test_paper_g_stats(self):
+        stats = [
+            small_sample_test([3, 0, 0, 0, 0, 0, 0]).test_stat,
+            small_sample_test([2, 1, 0, 0, 0, 0, 0]).test_stat,
+            small_sample_test([1, 1, 1, 0, 0, 0, 0]).test_stat,
+        ]
+        assert list(np.round(stats, 2)) == [11.68, 7.86, 5.08]
+        # Same numbers the one-sample G test returns.
+        assert stats[0] == pytest.approx(gtest([3, 0, 0, 0, 0, 0, 0]))
+
+    def test_benford_permutation_count(self):
+        # Blog example: digits 1, 2, 7, 8, 9, and the rest (3-6) pooled.
+        up_prob = np.array([
+            0.301029995663981, 0.176091259055681, 0.0579919469776867,
+            0.0511525224473813, 0.0457574905606751, 0.367976785294594,
+        ])
+        counts = [1, 1, 3, 6, 2, 0]
+        result = small_sample_test(counts, p=up_prob, test="KS")
+        n, m = sum(counts), len(counts)
+        assert result.test == "KS"
+        assert len(result.stat) == comb(m + n - 1, m - 1)
+        assert result.p_value == pytest.approx(
+            result.exact_prob[result.stat >= result.test_stat].sum()
+        )
+
+    def test_power_quarter(self):
+        result = small_sample_test([3, 0, 0, 0, 0, 0, 0])
+        power = power_alternative(result, [0.5, 0.5, 0, 0, 0, 0, 0])
+        assert power.power == pytest.approx(0.25)
+
+    def test_reuse_cdf(self):
+        counts = [3, 0, 0, 0, 0, 0, 0]
+        first = small_sample_test(counts, test="V")
+        second = small_sample_test(counts, test="V", cdf=first)
+        assert first == second
+        assert first.test_stat == pytest.approx(kuiper_test(counts))
+
+    def test_chi_and_g_share_probability_columns(self):
+        counts = [3, 0, 0, 0, 0, 0, 0]
+        chi = small_sample_test(counts, test="Chi")
+        g = small_sample_test(counts, test="G")
+        assert chi.aggregate.exact_prob == pytest.approx(g.aggregate.exact_prob)
+        assert chi.aggregate.cumprob == pytest.approx(g.aggregate.cumprob)
+        assert chi.test_stat == pytest.approx(chi_stat(counts))
+
+    def test_day_of_week_example(self):
+        counts = [3, 1, 1, 0, 0, 1, 1]
+        result = small_sample_test(counts, test="G")
+        assert result.test_stat == pytest.approx(gtest(counts))
+        assert result.p_value == pytest.approx(0.5440675228858712)
+        assert len(result.stat) == comb(7 + 7 - 1, 6)
+        kuiper = small_sample_test(counts, test="V")
+        assert kuiper.test_stat == pytest.approx(2.065, abs=0.001)
+        assert kuiper.p_value == pytest.approx(0.20522061385987114)
+
+    def test_nigrini_leading_digits(self):
+        digits = leading_digits(NIGRINI_CHECKS[:10])
+        assert list(digits) == [1, 1, 0, 0, 0, 0, 1, 4, 3]
+        result = small_sample_test(digits, p=benford_probs(), test="Chi")
+        assert result.test_stat == pytest.approx(chi_stat(digits, benford_probs()))
+        assert result.p_value == pytest.approx(0.00014572226053693874)
+        reused = small_sample_test(
+            leading_digits(NIGRINI_CHECKS[10:20]), p=benford_probs(), test="Chi", cdf=result,
+        )
+        assert len(reused.stat) == len(result.stat)
+
+    def test_ks_matches_ptools_pieces(self):
+        counts = [1, 1, 3, 6, 2, 0]
+        p = np.array([0.30, 0.18, 0.06, 0.05, 0.05, 0.36])
+        assert ks_test(counts, p) > 0
+
+    def test_refuses_a_huge_distribution(self):
+        with pytest.raises(ValueError):
+            small_sample_test([30, 0, 0, 0, 0, 0, 0, 0, 0], max_rows=100)

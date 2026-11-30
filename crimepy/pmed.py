@@ -601,6 +601,77 @@ class pmed():
                 print(f'Potential Error, total source areas is {tot_source}, specified {self.Ta} areas')
         except:
             print('Unable to append results')
+
+    def solve_ortools(self, time_limit=10):
+        """
+        Solve the same districting model with OR-Tools CP-SAT.
+
+        Call create_problem() first. Distances and workloads are scaled to
+        integers (1 unit = 1/1000). On the four-cell example this matches
+        the HiGHS objective. CP-SAT is worth timing on a small city grid
+        before using it in place of HiGHS.
+        """
+        import time
+        cp_model = optional_dependency(
+            "ortools.sat.python.cp_model", "search",
+            "OR-Tools patrol districting",
+        )
+        if not hasattr(self, "Thresh"):
+            raise RuntimeError("call create_problem() before solve_ortools()")
+        scale = 1000
+        cp = cp_model.CpModel()
+        assign = {
+            (s, d): cp.new_bool_var(f"sd_{s}_{d}")
+            for (s, d) in self.Thresh
+        }
+        cp.add(sum(assign[(s, s)] for s in self.Ar) == int(self.Ta))
+        objective = []
+        for s, d in self.Thresh:
+            coef = int(round(float(self.Ca[d]) * float(self.Di[s][d]) * scale))
+            objective.append(coef * assign[(s, d)])
+            cp.add(assign[(s, d)] <= assign[(s, s)])
+            if s != d:
+                both = set(nx.shortest_path(self.co_graph, s, d)) & set(self.Co[d])
+                nearer = [a for a in self.Co[d] if self.Di[s][a] < self.Di[s][d]]
+                comb = [a for a in (both | set(nearer)) if a in self.NearAreas[s]]
+                if comb:
+                    cp.add(sum(assign[(s, a)] for a in comb) >= assign[(s, d)])
+                else:
+                    cp.add(assign[(s, d)] == 0)
+        max_load = int(round(float(self.ineq[0]) * scale))
+        min_load = int(round(float(self.ineq[1]) * scale))
+        for area in self.Ar:
+            covered = [assign[(s, area)] for s in self.RevNearAreas[area]]
+            cp.add(sum(covered) == 1)
+            load_terms = [
+                int(round(float(self.Ca[d]) * scale)) * assign[(area, d)]
+                for d in self.NearAreas[area]
+            ]
+            cp.add(sum(load_terms) <= max_load)
+            cp.add(sum(load_terms) >= min_load * assign[(area, area)])
+        cp.minimize(sum(objective))
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = float(time_limit)
+        solver.parameters.num_search_workers = 1
+        started = time.perf_counter()
+        status = solver.solve(cp)
+        self.ortools_seconds = time.perf_counter() - started
+        self.ortools_status = solver.status_name(status)
+        print(f"OR-Tools status {self.ortools_status} in {self.ortools_seconds:.3f}s")
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            print("Unable to append results")
+            return
+        self.objective = solver.objective_value / scale
+        print(f"total weighted travel is {self.objective}")
+        results = []
+        for s, d in self.Thresh:
+            if solver.value(assign[(s, d)]) == 1:
+                results.append((s, d, self.Di[s][d], self.Ca[d], self.Ca[d] * self.Di[s][d]))
+        self.pairs = pd.DataFrame(
+            results, columns=["Source", "Dest", "Dist", "Calls", "DWeightCalls"],
+        )
+        self.agg_stats = self.pairs.groupby("Source", as_index=False)["Calls"].sum()
+
     def map_plot(self,savefile=None,show=False,ax=None):
         """
         Plot the districting solution on a map.

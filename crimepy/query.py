@@ -59,7 +59,7 @@ def read_data(file,verify=True,filetype=None):
         fe = filetype
     if file[:4] == 'http':
         if (fe == '.csv') | (fe == 'zip'):
-            res = get_csv(url,verify)
+            res = get_csv(file, verify)
         elif (fe == '.xlsx') | (fe == '.xls') | (fe == '.xlsb'):
             res = pd.read_excel(file)
     else:

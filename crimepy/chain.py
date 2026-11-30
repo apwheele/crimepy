@@ -32,14 +32,15 @@ class NearChains:
             d (str): string with field for datetime value
         """
         # needs to have no missing data
-        self.df = df[~df[[x,y,d]].isna().any(axis=1)]
+        self.df = df.loc[~df[[x, y, d]].isna().any(axis=1)].copy()
         self.x = x
         self.y = y
         self.d = d
-        self.vars = [x,y,d]
-        
-        # Convert datetime column to pandas datetime if it's not already
-        if not pd.api.types.is_datetime64_any_dtype(self.df['datetime']):
+        self.vars = [x, y, d]
+
+        # Convert the time column to pandas datetime if it is not already.
+        # The column name is whatever the caller passed, not a fixed 'datetime'.
+        if not pd.api.types.is_datetime64_any_dtype(self.df[d]):
             self.df[d] = pd.to_datetime(self.df[d])
         
         # Build KDTree from spatial coordinates
@@ -59,8 +60,9 @@ class NearChains:
             space_thresh (float): distance to consider two events linked
         
         Returns:
-            List[pd.DataFrame]: List of connected components, where each component 
-                           contains the dataframe rows corresponding to the linked events
+            List[pd.DataFrame]: List of connected components, where each component
+                           contains the dataframe rows corresponding to the linked events.
+                           Events with no partner inside both thresholds are left out.
         """
         # Query all points at once for spatial neighbors
         neighbor_indices = self.kdtree.query_radius(

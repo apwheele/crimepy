@@ -53,6 +53,29 @@ def test_four_cell_districts_split_the_grid():
     assert set(pairs["Dest"]) == {0, 1, 2, 3}
     assert pairs["Source"].nunique() == 2
     assert pairs.groupby("Source")["Calls"].sum().tolist() == [2, 2]
+    totals = pairs.groupby("Source")["Calls"].sum()
+    assert totals.min() >= model.ineq[1] - 1e-6
+    assert totals.max() <= model.ineq[0] + 1e-6
+    assert model.collect_subtours() == 1
+
+
+def test_ortools_matches_the_highs_districts():
+    pytest.importorskip("ortools")
+    pytest.importorskip("libpysal")
+    geopandas = pytest.importorskip("geopandas")
+    box = pytest.importorskip("shapely.geometry").box
+    cells = gpd_cells(geopandas, box)
+    dist = _distances(cells)
+    highs = pmed(cells, "calls", "id", ta=2, ine=0.0, th=5.0, dist_matrix=dist)
+    highs.create_problem()
+    highs.solve(_highs())
+    ort = pmed(cells, "calls", "id", ta=2, ine=0.0, th=5.0, dist_matrix=dist)
+    ort.create_problem()
+    ort.solve_ortools(time_limit=5)
+    assert ort.ortools_status == "OPTIMAL"
+    assert ort.objective == pytest.approx(highs.objective, abs=0.05)
+    assert ort.pairs.groupby("Source")["Calls"].sum().tolist() == [2, 2]
+    assert ort.collect_subtours() == 1
 
 
 def gpd_cells(geopandas, box):

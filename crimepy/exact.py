@@ -7,6 +7,8 @@ sample Benford tests)
 import numpy as np
 from math import comb
 
+from scipy.special import gammaln
+
 
 # composition function generated via Claude
 def compositions(n, m):
@@ -266,3 +268,391 @@ def kuiper_test(v, p=None):
     sq_n = np.sqrt(n)
     V = (Dp + Dm) * (sq_n + 0.155 + 0.24 / sq_n)
     return V
+
+
+def _as_counts(v):
+    v = np.atleast_1d(np.asarray(v, dtype=float))
+    if v.ndim != 1:
+        raise ValueError("counts must be a one-dimensional vector of bin counts")
+    return v
+
+
+def _as_prob(p, m):
+    if p is None:
+        return np.full(m, 1.0 / m)
+    p = np.asarray(p, dtype=float)
+    if p.shape != (m,):
+        raise ValueError(f"p must have one probability per bin ({m})")
+    return p
+
+
+def _rows(v):
+    """(n_rows, m) array from one vector or a matrix of counts."""
+    v = np.asarray(v, dtype=float)
+    if v.ndim == 1:
+        return v.reshape(1, -1), True
+    if v.ndim != 2:
+        raise ValueError("counts must be a vector or a matrix of compositions")
+    return v, False
+
+
+def chi_stat(v, p=None):
+    """
+    Pearson chi-square statistic for counts in bins.
+
+    Bins with an expected count of 0 contribute 0, matching ptools `chiStat`.
+    That lets an alternative distribution put probability 0 on a bin.
+
+    Parameters
+    ----------
+    v : array-like
+        Observed counts, or a matrix with one composition per row.
+    p : array-like, optional
+        Bin probabilities. Defaults to equal probability.
+    """
+    v, single = _rows(v)
+    p = _as_prob(p, v.shape[1])
+    expected = v.sum(axis=1, keepdims=True) * p
+    resid = (v - expected) ** 2
+    term = np.where(expected > 0, resid / expected, 0.0)
+    # Sort before summing so a permutation of the same counts (equal p, or the
+    # same multiset of bin contributions) does not split one statistic value
+    # across several floats. ptools aggregates on exact equality.
+    stat = np.sort(term, axis=1).sum(axis=1)
+    return float(stat[0]) if single else stat
+
+
+def ks_test(v, p=None):
+    """
+    Kolmogorov-Smirnov statistic as used in ptools.
+
+    D is the larger of the biggest gap between the empirical and expected
+    CDFs and the largest single-bin proportion. The second piece is the
+    ptools definition (the largest bin share), which is what the small-sample
+    Benford example uses.
+
+    Parameters
+    ----------
+    v : array-like
+        Observed counts, or a matrix with one composition per row.
+    p : array-like, optional
+        Bin probabilities. Defaults to equal probability.
+    """
+    v, single = _rows(v)
+    p = _as_prob(p, v.shape[1])
+    n = v.sum(axis=1, keepdims=True)
+    if np.any(n <= 0):
+        raise ValueError("counts must sum to more than 0")
+    expected_cdf = np.cumsum(p)
+    share = v / n
+    empirical = np.cumsum(share, axis=1)
+    dp = np.max(empirical - expected_cdf, axis=1)
+    dm = np.max(share, axis=1)
+    stat = np.maximum(dp, dm)
+    return float(stat[0]) if single else stat
+
+
+def _g_rows(v, p):
+    expected = v.sum(axis=1, keepdims=True) * p
+    mask = (v > 0) & (expected > 0)
+    contrib = np.zeros_like(v)
+    contrib[mask] = v[mask] * np.log(v[mask] / expected[mask])
+    # Same reason as chi_stat: sum in a fixed order so equal patterns share a float.
+    return 2 * np.sort(contrib, axis=1).sum(axis=1)
+
+
+def _kuiper_rows(v, p):
+    n = v.sum(axis=1)
+    if np.any(n <= 0):
+        raise ValueError("counts must sum to more than 0")
+    share = v / n[:, None]
+    empirical = np.cumsum(share, axis=1)
+    dp = np.max(empirical - np.cumsum(p), axis=1)
+    dm = np.max(share, axis=1)
+    sq_n = np.sqrt(n)
+    return (dp + dm) * (sq_n + 0.155 + 0.24 / sq_n)
+
+
+def _statistic_rows(v, p, test):
+    if test == "G":
+        return _g_rows(v, p)
+    if test == "V":
+        return _kuiper_rows(v, p)
+    if test == "Chi":
+        return chi_stat(v, p)
+    if test == "KS":
+        return ks_test(v, p)
+    raise ValueError("test must be 'G', 'V', 'Chi', or 'KS'")
+
+
+def multinomial_pmf(v, p=None):
+    """
+    Multinomial probability of counts `v` under probabilities `p`.
+
+    A count of 0 in a bin contributes 1, including a bin whose probability
+    is 0 (the R `0^0 = 1` convention in ptools `exactMult`). A positive count
+    in a zero-probability bin has probability 0.
+
+    Parameters
+    ----------
+    v : array-like
+        Counts, or a matrix with one composition per row.
+    p : array-like, optional
+        Bin probabilities. Defaults to equal probability. Not renormalized.
+    """
+    v, single = _rows(v)
+    p = _as_prob(p, v.shape[1])
+    n = v.sum(axis=1)
+    log_coef = gammaln(n + 1.0) - gammaln(v + 1.0).sum(axis=1)
+    log_p = np.full(p.shape, -np.inf)
+    positive = p > 0
+    log_p[positive] = np.log(p[positive])
+    contrib = np.zeros(v.shape)
+    counted = v > 0
+    contrib[counted] = v[counted] * np.broadcast_to(log_p, v.shape)[counted]
+    log_prob = log_coef + contrib.sum(axis=1)
+    out = np.exp(log_prob)
+    out[~np.isfinite(log_prob)] = 0.0
+    return float(out[0]) if single else out
+
+
+def benford_probs(digits=1):
+    """
+    Benford probabilities for leading digits.
+
+    For the first digit, P(d) = log10(1 + 1/d) for d = 1..9.
+    Only the first digit is implemented.
+
+    Returns
+    -------
+    numpy.ndarray
+        Probabilities for digits 1 through 9.
+    """
+    if digits != 1:
+        raise ValueError("only the first-digit Benford distribution is implemented")
+    d = np.arange(1, 10, dtype=float)
+    return np.log10(1.0 + 1.0 / d)
+
+
+def leading_digits(values, levels=range(1, 10)):
+    """
+    Count leading digits.
+
+    Parameters
+    ----------
+    values : array-like
+        Positive numbers. Zeros and non-finite values are dropped.
+        The sign is ignored.
+    levels : sequence of int, optional
+        Digits to count, in order. Defaults to 1..9.
+
+    Returns
+    -------
+    numpy.ndarray
+        Integer counts, one per level, in the order given.
+    """
+    x = np.abs(np.asarray(values, dtype=float).ravel())
+    x = x[np.isfinite(x) & (x > 0)]
+    if x.size == 0:
+        return np.zeros(len(list(levels)), dtype=int)
+    exponent = np.floor(np.log10(x))
+    lead = np.floor(x / np.power(10.0, exponent) + 1e-12).astype(int)
+    # 10**k sits on the boundary of log10 and can come out as 10
+    bumped = lead == 10
+    lead[bumped] = 1
+    levels = list(levels)
+    return np.array([(lead == digit).sum() for digit in levels], dtype=int)
+
+
+class AggregateStatistics:
+    """Unique statistic values and their exact null probability."""
+
+    def __init__(self, stat, exact_prob, cumprob):
+        self.stat = np.asarray(stat, dtype=float)
+        self.exact_prob = np.asarray(exact_prob, dtype=float)
+        self.cumprob = np.asarray(cumprob, dtype=float)
+
+    def __repr__(self):
+        table = np.column_stack([self.stat, self.exact_prob, self.cumprob])
+        return "stat  exact_prob  cumprob\n" + np.array2string(table, precision=6)
+
+
+class SmallSampleResult:
+    """
+    Exact small-sample goodness-of-fit test.
+
+    `counts`, `exact_prob`, and `stat` are the reference distribution, one
+    row per composition of the observed total into the bins, ordered by the
+    test statistic. `p_value` is the probability of a statistic at least as
+    large as the one observed.
+    """
+
+    def __init__(self, counts, exact_prob, stat, probabilities, data, test,
+                 test_stat, p_value, aggregate):
+        self.counts = counts
+        self.exact_prob = exact_prob
+        self.stat = stat
+        self.probabilities = probabilities
+        self.data = data
+        self.test = test
+        self.test_stat = test_stat
+        self.p_value = p_value
+        self.aggregate = aggregate
+
+    def __repr__(self):
+        n = int(round(float(np.sum(self.data))))
+        return (
+            f"SmallSampleResult(test={self.test!r}, stat={self.test_stat:.4f}, "
+            f"p={self.p_value:.4g}, n={n}, bins={len(self.data)}, "
+            f"permutations={len(self.stat)})"
+        )
+
+    def __eq__(self, other):
+        if not isinstance(other, SmallSampleResult):
+            return NotImplemented
+        return (
+            self.test == other.test
+            and np.array_equal(self.data, other.data)
+            and np.allclose(self.probabilities, other.probabilities)
+            and np.array_equal(self.counts, other.counts)
+            and np.allclose(self.exact_prob, other.exact_prob)
+            and np.allclose(self.stat, other.stat)
+            and np.isclose(self.test_stat, other.test_stat)
+            and np.isclose(self.p_value, other.p_value)
+            and np.allclose(self.aggregate.exact_prob, other.aggregate.exact_prob)
+            and np.allclose(self.aggregate.cumprob, other.aggregate.cumprob)
+        )
+
+
+class PowerResult:
+    """Power of a small-sample test at one alternative."""
+
+    def __init__(self, power, alternative, null, alpha, test):
+        self.power = power
+        self.alternative = alternative
+        self.null = null
+        self.alpha = alpha
+        self.test = test
+
+    def __repr__(self):
+        return (
+            f"PowerResult(test={self.test!r}, power={self.power:.4f}, "
+            f"alpha={self.alpha})"
+        )
+
+
+def _aggregate(stat, exact_prob):
+    uniq, inverse = np.unique(stat, return_inverse=True)
+    mass = np.bincount(inverse, weights=exact_prob)
+    return AggregateStatistics(uniq, mass, np.cumsum(mass)), inverse
+
+
+def small_sample_test(d, p=None, test="G", cdf=None, max_rows=200_000):
+    """
+    Exact small-sample test for counts in bins.
+
+    Enumerates every composition of the observed total into the bins, weights
+    each one by its multinomial probability, and reads the p-value off that
+    reference distribution. Meant for small totals. Ten crimes across seven
+    days is 8,008 compositions. A first-digit Benford test of 10 amounts
+    (9 bins) is 43,758.
+
+    Parameters
+    ----------
+    d : array-like
+        Observed counts, one per bin. Day-of-week example: [3, 1, 1, 0, 0, 1, 1].
+    p : array-like, optional
+        Null probabilities, one per bin. Defaults to equal probability.
+        For Benford's law use `benford_probs()`.
+    test : {'G', 'V', 'Chi', 'KS'}, default 'G'
+        'G' likelihood ratio, 'V' Kuiper (circular data, such as day of week),
+        'Chi' Pearson chi-square, 'KS' the ptools Kolmogorov-Smirnov statistic.
+    cdf : SmallSampleResult, optional
+        A previous result with the same n, bins, null, and test. Reuses its
+        reference distribution instead of enumerating again.
+    max_rows : int, default 200000
+        Refuse to enumerate a larger reference distribution.
+
+    Returns
+    -------
+    SmallSampleResult
+
+    References
+    ----------
+    Wheeler, A. P. (2016). Testing serial crime events for randomness in
+    day-of-week patterns with small samples. Journal of Investigative
+    Psychology and Offender Profiling, 13(2), 148-165.
+
+    Nigrini, M. J. (2012). Benford's Law. Wiley.
+
+    Translated from the ptools R package, `small_samptest`.
+    https://github.com/apwheele/ptools
+    """
+    data = _as_counts(d)
+    p = _as_prob(p, len(data))
+    if not np.isclose(data.sum(), np.round(data.sum())):
+        raise ValueError("counts must be whole numbers")
+    if np.any(data < 0) or np.any(np.abs(data - np.round(data)) > 1e-8):
+        raise ValueError("counts must be non-negative integers")
+    data = np.round(data).astype(int)
+    n = int(data.sum())
+    m = int(len(data))
+    if n <= 0:
+        raise ValueError("counts must sum to more than 0")
+    if cdf is None:
+        n_comp = comb(n + m - 1, m - 1)
+        if n_comp > max_rows:
+            raise ValueError(
+                f"{n_comp} compositions for {n} counts in {m} bins exceeds max_rows={max_rows}. "
+                "The exact distribution is for small samples."
+            )
+        counts = compositions_vectorized(n, m)
+        exact_prob = multinomial_pmf(counts, p)
+        stat = _statistic_rows(counts.astype(float), p, test)
+        order = np.argsort(stat, kind="mergesort")
+        counts = counts[order]
+        exact_prob = exact_prob[order]
+        stat = stat[order]
+    else:
+        counts = np.array(cdf.counts, copy=True)
+        exact_prob = np.array(cdf.exact_prob, copy=True)
+        stat = np.array(cdf.stat, copy=True)
+    test_stat = float(_statistic_rows(data.astype(float).reshape(1, -1), p, test)[0])
+    aggregate, _ = _aggregate(stat, exact_prob)
+    tail = aggregate.stat >= test_stat
+    p_value = float(aggregate.exact_prob[tail].sum())
+    return SmallSampleResult(
+        counts, exact_prob, stat, p, data, test, test_stat, p_value, aggregate,
+    )
+
+
+def power_alternative(result, p_alt, alpha=0.05):
+    """
+    Power of a small-sample test against an alternative set of probabilities.
+
+    A composition is rejected when its exact null p-value is below `alpha`.
+    Power is the total alternative probability of those compositions. Pass a
+    `SmallSampleResult` from `small_sample_test` (it holds the reference
+    distribution).
+
+    Parameters
+    ----------
+    result : SmallSampleResult
+    p_alt : array-like
+        Alternative probabilities, one per bin. Not renormalized, so a bin
+        can have probability 0.
+    alpha : float, default 0.05
+
+    Returns
+    -------
+    PowerResult
+    """
+    if not isinstance(result, SmallSampleResult):
+        raise TypeError("result must be a SmallSampleResult from small_sample_test")
+    p_alt = _as_prob(p_alt, result.counts.shape[1])
+    alt = multinomial_pmf(result.counts, p_alt)
+    aggregate, inverse = _aggregate(result.stat, result.exact_prob)
+    # Probability of this statistic or anything larger.
+    over = 1.0 - (aggregate.cumprob[inverse] - aggregate.exact_prob[inverse])
+    power = float(alt[over < alpha].sum())
+    return PowerResult(power, p_alt, result.probabilities, alpha, result.test)

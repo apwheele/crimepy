@@ -44,6 +44,8 @@ pip install -e ".[all,test]"
 
 The `[opt]` extra works with PuLP 3 and PuLP 4. PuLP 4 needs Python 3.12 or newer and does not bundle CBC. Districting and camera siting solve with HiGHS.
 
+GitHub Actions runs the tests on Python 3.11, 3.12, and 3.13. A separate job runs ruff over `crimepy` and `tests`, and it only flags names and syntax that would crash.
+
 ## Examples
 
 See the notebooks folder for example analyses:
@@ -66,6 +68,13 @@ See the notebooks folder for example analyses:
  - [Analysis of Vandalism in Dallas (generated using Claude Code + Skills)](https://github.com/apwheele/crimepy/blob/main/notebooks/VandalismAnalysis.ipynb)
  - [Geographic profiling](https://github.com/apwheele/crimepy/blob/main/notebooks/GeographicProfiling.ipynb)
  - [Case linkage](https://github.com/apwheele/crimepy/blob/main/notebooks/CrimeLinkage.ipynb)
+ - [Vehicle stops and violent crime in Durham (SPPT)](https://github.com/apwheele/crimepy/blob/main/notebooks/DurhamStops.ipynb)
+ - [Small-sample day-of-week and Benford tests](https://github.com/apwheele/crimepy/blob/main/notebooks/SmallSampleExact.ipynb)
+ - [Lasso synthetic control](https://github.com/apwheele/crimepy/blob/main/notebooks/SyntheticControl.ipynb)
+ - [Poisson funnel charts](https://github.com/apwheele/crimepy/blob/main/notebooks/FunnelCharts.ipynb)
+ - [Nearby chains](https://github.com/apwheele/crimepy/blob/main/notebooks/NearChains.ipynb)
+ - [HDBSCAN hotspots](https://github.com/apwheele/crimepy/blob/main/notebooks/HDBSCANHotspots.ipynb)
+ - [Folium lines and graduated circles](https://github.com/apwheele/crimepy/blob/main/notebooks/FoliumLinesCircles.ipynb)
 
 ## Serial crimes
 
@@ -113,6 +122,44 @@ See [FairCameraSiting](https://github.com/apwheele/FairCameraSiting) for the Dal
 
 `SiteSelection` in the same module is a different problem: where to station drone bases. The paths are where a drone should fly once it is up. The formulation is in [optimal-search-drone-routing](https://github.com/apwheele/optimal-search-drone-routing).
 
+## Stops and violent crime (SPPT)
+
+`crimepy.sppt.sppt` compares two sets of points on the same areas: a chi-square test in each area, then a false-discovery adjustment (`q`). `Dif` is the second pattern's share of the city minus the first pattern's share. The Durham notebook counts 2024 vehicle stops and violent incidents (robbery, weapon offenses, homicide, sex offenses, aggravated assault) on a quarter-mile grid. The open-data extracts and a simplified city outline are in `notebooks/`. The hotspot map those weights come from is [DurhamHotspots](https://crimede-coder.com/graphs/DurhamHotspots).
+
+## Small-sample day of week and Benford tests
+
+`crimepy.exact.small_sample_test` builds the exact multinomial reference distribution for a small number of counts in bins. `test='G'` is the likelihood-ratio statistic, `'V'` is Kuiper's test (day of week is circular), `'Chi'` is Pearson's chi-square, and `'KS'` is the ptools Kolmogorov-Smirnov statistic. `benford_probs` and `leading_digits` set up a first-digit Benford test. `power_alternative` is the power at another set of probabilities. Ten events in seven bins is a few thousand compositions; the function refuses a distribution with more than `max_rows` rows (default 200,000).
+
+The day-of-week paper is Wheeler (2016), Journal of Investigative Psychology and Offender Profiling. The Benford write-up is [Using the exact reference distribution for small sample Benford tests](https://andrewpwheeler.com/2017/03/31/using-the-exact-reference-distribution-for-small-sample-benford-tests/). The functions follow [ptools](https://github.com/apwheele/ptools).
+
+## Synthetic control
+
+`crimepy.synth` has the classic synthetic control (`fit_synth`: non-negative weights that sum to one) and the lasso synthetic control (`fit_lasso`, non-negative weights plus an intercept). `Synth` is the object the examples use: `suggest_alpha`, `fit`, `weights_table`, `effects`, `placebos`, `rolling`, `graph`, and `cumgraph`. `prep_longdata` turns a long panel into the wide table those functions expect.
+
+A 95% conformal interval needs at least 19 pre-periods. The jackknife cumulative band draws each post period independently, and it is too narrow after the first post period. The placebo band is the one to read when the donor pool is large enough to run placebos.
+
+This is the same code as [SynthPower](https://github.com/apwheele/SynthPower) and [SynthRTCI](https://github.com/apwheele/SynthRTCI). The original lasso walk-through is the [2023 blog post](https://andrewpwheeler.com/2023/10/04/synthetic-control-in-python-opioid-death-increases-in-oregon-and-washington/). The notebook here uses a short simulated city panel so it runs in a few seconds.
+
+## Funnel charts
+
+`crimepy.funnel.poisson_funnel` compares area rates when the denominators differ. The target defaults to the pooled rate. Limits are `target ± z * sqrt(target / exposure)`, with an exact Poisson option. `funnel_plot` draws the curves and marks areas outside the outer z. Small populations sit in a wide funnel, which is the point of the chart (Spiegelhalter 2005; Wheeler and Kovandzic 2018).
+
+## Nearby chains
+
+`crimepy.chain.NearChains` links events that fall inside a distance and a time window, then returns each connected chain. A lone event is left out. Pass the coordinate fields and the time field by name.
+
+## HDBSCAN hotspots
+
+`crimepy.geo.hdb_hotspots` clusters points with HDBSCAN and buffers them into polygons, the same shape of result as `db_hotspots`. HDBSCAN can keep a tight cluster and a loose one in the same pass. `distance` is the buffer drawn around the points. `min_cluster` is the smallest cluster that is returned. Needs scikit-learn 1.3 or newer.
+
+## Folium lines and graduated circles
+
+`crimepy.geo.add_lines` draws a line layer. `add_circle_points` draws circles. Pass a column name as `radius` and each point gets its own size (pixels for `CircleMarker`, meters for `Circle`). The notebook uses a short crime series on an Esri basemap.
+
+## Patrol districts and OR-Tools
+
+`pmed.solve` uses HiGHS. `pmed.solve_ortools` solves the same model with OR-Tools CP-SAT (`pip install "crimepy-cdc[search]"`). On the four-cell test both return a weighted travel of 2.0, the districts are contiguous, and the workloads match. HiGHS finishes that model immediately. CP-SAT takes about a fifth of a second. HiGHS stays the solver to use. CP-SAT is there when you want to time it on a larger grid.
+
 ## Network graphs
 
 `crimepy.network.network_graph` draws an interactive network (Cytoscape.js) from a networkx graph
@@ -137,21 +184,8 @@ folium map, and `geo.esri_basemap` puts one under a static matplotlib map (conte
 
 ## ToDo
 
-Additional examples in Notebooks and documentation (contributors welcome!)
-
- - Funnel charts
- - nearby chains
- - SPPT crime to police activity example
- - small sample Benford/Day of week functions & example
- - HDBSCAN functions
- - github actions for linting
- - try patrol districting with googles ORtools, see how fast it runs
- - simpler tests for districting
- - Folium example for lines and graduated circles
-
 Other additional methods *I may* add (if you want these, let me know):
 
- - synthetic control using Lasso ([blog post](https://andrewpwheeler.com/2023/10/04/synthetic-control-in-python-opioid-death-increases-in-oregon-and-washington/))
  - network spillovers optimal assignment ([blog post](https://andrewpwheeler.com/2019/09/27/optimal-treatment-assignment-with-network-spillovers/))
  - network experiment design ([Notebook](https://github.com/apwheele/Blog_Code/blob/master/Python/NetworkExperiment/NetworkExperimentDesign.ipynb))
  - ?survey duplicates? ([Notebook](https://github.com/apwheele/Blog_Code/blob/master/Python/SurveyMatch/DupsSurvey.ipynb))

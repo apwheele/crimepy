@@ -364,7 +364,7 @@ def plt_super(data,
     if legend:
         ax.legend(**leg_kwargs)
     if save:
-        fig.savefig(save,**save_kwargs)
+        ax.figure.savefig(save, **save_kwarges)
     if show:
         fig.show()
 

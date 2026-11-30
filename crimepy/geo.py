@@ -285,6 +285,70 @@ def db_hotspots(data,distance,min_samp,sf=[],weight=None):
     return dis_file
 
 
+def hdb_hotspots(data, distance, min_cluster, sf=[], weight=None, min_samples=None):
+    '''
+    Hotspots from HDBSCAN, drawn the same way as db_hotspots.
+
+    HDBSCAN keeps clusters that have different densities. DBSCAN uses one
+    distance for every cluster. `distance` here is only the buffer drawn
+    around the clustered points, in the same units as the coordinates.
+    `min_cluster` is the smallest cluster HDBSCAN will return.
+
+    data - geopandas dataframe with points
+    distance - buffer radius around the points in a cluster
+    min_cluster - minimum number of points in a cluster
+    sf - extra fields to sum, same as db_hotspots
+    weight - field to sum onto each hotspot. Clustering itself counts each
+             point once (this scikit-learn HDBSCAN does not take weights).
+    min_samples - optional HDBSCAN min_samples. The default leaves it to
+                  scikit-learn.
+
+    returns a geopandas dataframe of hotspot polygons, or -1 if none
+    '''
+    try:
+        from sklearn.cluster import HDBSCAN
+    except ImportError as exc:
+        raise ImportError("hdb_hotspots needs scikit-learn 1.3 or newer") from exc
+    d2 = data.reset_index(drop=True)
+    if weight is None:
+        weight = 'weight'
+        d2[weight] = 1
+    xy = pd.concat([d2.geometry.x, d2.geometry.y], axis=1)
+    kwargs = {"min_cluster_size": min_cluster}
+    if min_samples is not None:
+        kwargs["min_samples"] = min_samples
+    labels = HDBSCAN(**kwargs).fit_predict(xy)
+    max_labs = int(labels.max()) if len(labels) else -1
+    if max_labs == -1:
+        print('No Hotspots, returning -1')
+        return -1
+    res_buff = []
+    sf2 = [weight] + sf
+    for i in range(max_labs + 1):
+        sub_dat1 = d2[labels == i].copy()
+        if sub_dat1.empty:
+            continue
+        sd = sub_dat1[sf2].sum().to_dict()
+        sub_dat2 = sub_dat1.copy()
+        sub_dat2['lab'] = i
+        sub_dat2.geometry = sub_dat2.buffer(distance)
+        sub_dat2 = sub_dat2.dissolve('lab')
+        sub_dat2['lab'] = i
+        for k, v in sd.items():
+            sub_dat2[k] = v
+        sub_dat2 = sub_dat2[['lab'] + list(sd.keys()) + ['geometry']]
+        res_buff.append(sub_dat2.copy())
+    if not res_buff:
+        print('No Hotspots, returning -1')
+        return -1
+    fin_file = pd.concat(res_buff).reset_index(drop=True)
+    dis_file = dissolve_overlap(fin_file)
+    dis_file.sort_values(by=weight, ascending=False, ignore_index=True, inplace=True)
+    dis_file['lab'] = range(dis_file.shape[0])
+    dis_file['lab'] = dis_file['lab'] + 1
+    return dis_file
+
+
 # Generating spatial grid over the city
 # adapted via https://gis.stackexchange.com/a/316460/751
 def grid_over(base, size, percent=None):
@@ -1242,8 +1306,9 @@ def add_circle_points(mapf,
         Folium map to add circles to
     point_df : pandas.DataFrame
         DataFrame containing point data
-    radius : float
-        Circle radius (pixels for CircleMarker, meters for Circle)
+    radius : float or str
+        Circle radius (pixels for CircleMarker, meters for Circle).
+        A string names a column, so each point can have its own radius.
     lat : str, default 'lat'
         Column name for latitude
     lon : str, default 'lon'
@@ -1308,7 +1373,10 @@ def add_circle_points(mapf,
             fill_none = True
         else:
             fill_none = False
-        fm = ff(location=[latv,lonv],radius=radius,
+        # A number is one radius for every point. A column name graduates
+        # the circles (pixels for CircleMarker, meters for Circle).
+        rad = float(d[radius]) if isinstance(radius, str) else radius
+        fm = ff(location=[latv,lonv],radius=rad,
                 fill_color=fill,fill=fill_none,color=color,
                 fill_opacity=fill_opacity,opacity=opacity,
                 popup=popup,tooltip=tooltip)
