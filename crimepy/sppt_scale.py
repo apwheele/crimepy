@@ -23,14 +23,16 @@ measures used in the SPPT literature:
 References
 ----------
 Andresen, M.A. (2009). Testing for similarity in area-based spatial patterns:
-    a reapplication of the spatial point pattern test to test for spatial
-    divergence. Canadian Journal of Regional Science.
+    A nonparametric Monte Carlo approach. Applied Geography, 29(3), 333–345.
+    https://doi.org/10.1016/j.apgeog.2008.12.004
 Andresen, M.A. (2016). An area-based nonparametric spatial point pattern
-    test: the test, its applications, and the future. Methodological
-    Innovations, 9.
+    test: The test, its applications, and the future. Methodological
+    Innovations, 9, Article 2059799116630659.
+    https://doi.org/10.1177/2059799116630659
 Wheeler, A.P., Steenbeek, W., & Andresen, M.A. (2018). Testing for
-    similarity in area-based spatial patterns: alternative methods to
-    Andresen's spatial point pattern test. Transactions in GIS, 22(3).
+    similarity in area-based spatial patterns: Alternative methods to
+    Andresen's spatial point pattern test. Transactions in GIS, 22(3),
+    760–774. https://doi.org/10.1111/tgis.12341
 
 Dependencies: pandas, numpy, scipy.
 """
